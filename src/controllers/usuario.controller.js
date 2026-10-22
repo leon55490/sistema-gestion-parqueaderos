@@ -4,16 +4,16 @@
 import * as usuarioService from '../services/usuario.service.js';
 import { prohibido } from '../errores.js';
 
-export function listar(req, res, next) {
+export async function listar(req, res, next) {
   try {
-    const usuarios = usuarioService.obtenerTodos();
+    const usuarios = await usuarioService.obtenerTodos();
     res.json(usuarios);
   } catch(error) {
     next(error);
   }
 }
 
-export function obtener(req, res, next) {
+export async function obtener(req, res, next) {
   try {
     const id = Number(req.params.id);
     
@@ -22,7 +22,7 @@ export function obtener(req, res, next) {
       throw prohibido('No tienes permiso para consultar el perfil de otro usuario');
     }
 
-    const usuario = usuarioService.obtenerPorId(id);
+    const usuario = await usuarioService.obtenerPorId(id);
     if (!usuario) {
       return res.status(404).json({ error: 'Usuario no encontrado' });
     }

@@ -3,9 +3,9 @@
 
 import * as usuarioService from '../services/usuario.service.js';
 
-export function registro(req, res, next) {
+export async function registro(req, res, next) {
   try {
-    const resultado = usuarioService.registrar(req.body);
+    const resultado = await usuarioService.registrar(req.body);
     res.status(201).json({
       mensaje: 'Usuario registrado exitosamente',
       usuario: resultado.usuario,
@@ -16,9 +16,9 @@ export function registro(req, res, next) {
   }
 }
 
-export function login(req, res, next) {
+export async function login(req, res, next) {
   try {
-    const resultado = usuarioService.login(req.body);
+    const resultado = await usuarioService.login(req.body);
     res.json({
       mensaje: 'Inicio de sesión exitoso',
       usuario: resultado.usuario,

@@ -1,39 +1,47 @@
 // src/services/espacio.service.js
-// Capa de negocio: reglas del dominio. NO conoce req, res ni códigos HTTP.
+// Capa de negocio: reglas del dominio de espacios de parqueadero con Prisma.
 
-import { conflicto, datosInvalidos, noEncontrado } from '../errores.js';
+import { prisma } from '../db.js';
+import { conflicto, datosInvalidos } from '../errores.js';
 
-let espacios = [
-  { id: 1, numero: 'A-01', tipo: 'carro',     estado: 'libre',    ubicacion: 'Piso 1 - Norte' },
-  { id: 2, numero: 'A-02', tipo: 'carro',     estado: 'ocupado',  ubicacion: 'Piso 1 - Norte' },
-  { id: 3, numero: 'A-03', tipo: 'carro',     estado: 'reservado', ubicacion: 'Piso 1 - Sur' },
-  { id: 4, numero: 'M-01', tipo: 'moto',      estado: 'libre',    ubicacion: 'Piso 1 - Este' },
-  { id: 5, numero: 'M-02', tipo: 'moto',      estado: 'libre',    ubicacion: 'Piso 1 - Este' },
-  { id: 6, numero: 'B-01', tipo: 'bicicleta', estado: 'libre',    ubicacion: 'Entrada Principal' },
-];
-let siguienteId = 7;
+export const TIPOS_VALIDOS   = ['carro', 'moto', 'bicicleta'];
+export const ESTADOS_VALIDOS = ['libre', 'ocupado', 'reservado', 'mantenimiento'];
 
-const TIPOS_VALIDOS   = ['carro', 'moto', 'bicicleta'];
-const ESTADOS_VALIDOS = ['libre', 'ocupado', 'reservado', 'mantenimiento'];
+function formatearEspacio(espacio) {
+  if (!espacio) return null;
+  return {
+    ...espacio,
+    id: Number(espacio.id)
+  };
+}
 
-export function obtenerTodos(filtros = {}) {
-  let resultado = [...espacios];
+export async function obtenerTodos(filtros = {}) {
+  const where = {};
 
   if (filtros.estado) {
-    resultado = resultado.filter((e) => e.estado === filtros.estado);
+    where.estado = filtros.estado;
   }
   if (filtros.tipo) {
-    resultado = resultado.filter((e) => e.tipo === filtros.tipo);
+    where.tipo = filtros.tipo;
   }
 
-  return resultado;
+  const espacios = await prisma.espacios.findMany({
+    where,
+    orderBy: { id: 'asc' }
+  });
+
+  return espacios.map(formatearEspacio);
 }
 
-export function obtenerPorId(id) {
-  return espacios.find((e) => e.id === id) ?? null;
+export async function obtenerPorId(id) {
+  const espacio = await prisma.espacios.findUnique({
+    where: { id: BigInt(id) }
+  });
+
+  return formatearEspacio(espacio);
 }
 
-export function crear(datos) {
+export async function crear(datos) {
   if (!datos.numero || datos.numero.trim() === '' || !datos.tipo || !datos.ubicacion || datos.ubicacion.trim() === '') {
     throw datosInvalidos('Faltan campos obligatorios o están vacíos');
   }
@@ -43,24 +51,30 @@ export function crear(datos) {
   if (datos.estado && !ESTADOS_VALIDOS.includes(datos.estado)) {
     throw datosInvalidos('El estado especificado no es válido');
   }
-  if (espacios.some((e) => e.numero === datos.numero.trim())) {
+
+  const numeroLimpio = datos.numero.trim();
+  const espacioExistente = await prisma.espacios.findFirst({
+    where: { numero: numeroLimpio }
+  });
+
+  if (espacioExistente) {
     throw conflicto('El número de espacio ya existe');
   }
 
-  const nuevo = {
-    id: siguienteId++,
-    numero: datos.numero.trim(),
-    tipo: datos.tipo,
-    estado: datos.estado || 'libre',
-    ubicacion: datos.ubicacion.trim(),
-  };
+  const nuevo = await prisma.espacios.create({
+    data: {
+      numero: numeroLimpio,
+      tipo: datos.tipo,
+      estado: datos.estado || 'libre',
+      ubicacion: datos.ubicacion.trim()
+    }
+  });
 
-  espacios.push(nuevo);
-  return nuevo;
+  return formatearEspacio(nuevo);
 }
 
-export function actualizar(id, datos) {
-  const espacio = obtenerPorId(id);
+export async function actualizar(id, datos) {
+  const espacio = await obtenerPorId(id);
   if (!espacio) return null;
 
   if (datos.tipo !== undefined) {
@@ -73,22 +87,37 @@ export function actualizar(id, datos) {
   }
 
   if (datos.numero !== undefined) {
-    if (datos.numero.trim() === '') throw datosInvalidos('Datos inválidos');
-    if (espacios.some((e) => e.numero === datos.numero.trim() && e.id !== id)) {
+    const numeroLimpio = datos.numero.trim();
+    if (numeroLimpio === '') throw datosInvalidos('Datos inválidos');
+
+    const duplicado = await prisma.espacios.findFirst({
+      where: {
+        numero: numeroLimpio,
+        NOT: { id: BigInt(id) }
+      }
+    });
+
+    if (duplicado) {
       throw conflicto('El número de espacio ya existe en otro registro');
     }
   }
 
-  if (datos.numero !== undefined)   espacio.numero   = datos.numero.trim();
-  if (datos.tipo !== undefined)     espacio.tipo     = datos.tipo;
-  if (datos.estado !== undefined)   espacio.estado   = datos.estado;
-  if (datos.ubicacion !== undefined) espacio.ubicacion = datos.ubicacion.trim();
+  const data = {};
+  if (datos.numero !== undefined)   data.numero   = datos.numero.trim();
+  if (datos.tipo !== undefined)     data.tipo     = datos.tipo;
+  if (datos.estado !== undefined)   data.estado   = datos.estado;
+  if (datos.ubicacion !== undefined) data.ubicacion = datos.ubicacion.trim();
 
-  return espacio;
+  const actualizado = await prisma.espacios.update({
+    where: { id: BigInt(id) },
+    data
+  });
+
+  return formatearEspacio(actualizado);
 }
 
-export function eliminar(id) {
-  const espacio = obtenerPorId(id);
+export async function eliminar(id) {
+  const espacio = await obtenerPorId(id);
   if (!espacio) return false;
 
   if (espacio.estado === 'ocupado') {
@@ -98,6 +127,9 @@ export function eliminar(id) {
     throw conflicto('No se puede eliminar un espacio reservado');
   }
 
-  espacios = espacios.filter((e) => e.id !== id);
+  await prisma.espacios.delete({
+    where: { id: BigInt(id) }
+  });
+
   return true;
 }

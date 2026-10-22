@@ -11,6 +11,11 @@ import { manejadorErrores } from './middlewares/errores.js';
 
 const app = express();
 
+// Soporte para serializar BigInt de PostgreSQL/Supabase en respuestas JSON
+BigInt.prototype.toJSON = function () {
+  return Number(this);
+};
+
 // Middlewares globales
 app.use(morgan('dev')); // Logger
 app.use(express.json()); // Parseo automático del body a JSON

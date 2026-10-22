@@ -3,25 +3,29 @@
 
 import * as usuarioService from '../services/usuario.service.js';
 
-export function autenticarUsuario(req, res, next) {
-  const headerAuth = req.headers.authorization;
+export async function autenticarUsuario(req, res, next) {
+  try {
+    const headerAuth = req.headers.authorization;
 
-  if (!headerAuth) {
-    return res.status(401).json({ error: 'Token de autenticación no proporcionado. Incluye el header: Authorization: Bearer <token>' });
+    if (!headerAuth) {
+      return res.status(401).json({ error: 'Token de autenticación no proporcionado. Incluye el header: Authorization: Bearer <token>' });
+    }
+
+    // Permite tanto "Bearer <token>" como "<token>" directo
+    const token = headerAuth.startsWith('Bearer ') ? headerAuth.slice(7).trim() : headerAuth.trim();
+
+    const usuario = await usuarioService.obtenerPorToken(token);
+    if (!usuario) {
+      return res.status(401).json({ error: 'Token inválido o sesión expirada' });
+    }
+
+    // Inyectamos el usuario autenticado en la petición
+    req.usuario = usuario;
+    req.token = token;
+    next();
+  } catch (error) {
+    next(error);
   }
-
-  // Permite tanto "Bearer <token>" como "<token>" directo
-  const token = headerAuth.startsWith('Bearer ') ? headerAuth.slice(7).trim() : headerAuth.trim();
-
-  const usuario = usuarioService.obtenerPorToken(token);
-  if (!usuario) {
-    return res.status(401).json({ error: 'Token inválido o sesión expirada' });
-  }
-
-  // Inyectamos el usuario autenticado en la petición
-  req.usuario = usuario;
-  req.token = token;
-  next();
 }
 
 export function requiereRol(...rolesPermitidos) {

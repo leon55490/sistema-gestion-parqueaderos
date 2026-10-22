@@ -1,53 +1,26 @@
 // src/services/usuario.service.js
-// Capa de negocio: gestión de usuarios y autenticación.
-// Por ahora almacena los usuarios y tokens en memoria (hardcoded).
+// Capa de negocio: gestión de usuarios y autenticación con Prisma.
 
 import crypto from 'node:crypto';
+import { prisma } from '../db.js';
 import { conflicto, datosInvalidos, noAutorizado } from '../errores.js';
 
-// Usuarios precargados para pruebas
-let usuarios = [
-  {
-    id: 1,
-    nombre: 'Administrador Principal',
-    correo: 'admin@parqueadero.com',
-    password: 'admin123',
-    rol: 'administrador',
-    fecha_creacion: '2026-09-01T08:00:00.000Z'
-  },
-  {
-    id: 2,
-    nombre: 'Carlos Pérez',
-    correo: 'carlos@cliente.com',
-    password: 'cliente123',
-    rol: 'cliente',
-    fecha_creacion: '2026-09-10T10:30:00.000Z'
-  },
-  {
-    id: 3,
-    nombre: 'María Gómez',
-    correo: 'maria@cliente.com',
-    password: 'cliente123',
-    rol: 'cliente',
-    fecha_creacion: '2026-09-15T14:15:00.000Z'
-  }
-];
-
-let siguienteId = 4;
-
-// Mapa de sesiones activas: token -> usuarioId
+// Mapa de sesiones activas en memoria: token -> usuarioId
 const sesiones = new Map();
 
 export const ROLES_VALIDOS = ['cliente', 'administrador'];
 
-// Helper para no exponer la contraseña
+// Helper para no exponer la contraseña y formatear id
 function sanitizarUsuario(usuario) {
   if (!usuario) return null;
   const { password, ...usuarioSinPassword } = usuario;
-  return usuarioSinPassword;
+  return {
+    ...usuarioSinPassword,
+    id: Number(usuario.id)
+  };
 }
 
-export function registrar(datos) {
+export async function registrar(datos) {
   if (!datos.nombre || datos.nombre.trim() === '' ||
       !datos.correo || datos.correo.trim() === '' ||
       !datos.password || datos.password.trim() === '') {
@@ -69,24 +42,26 @@ export function registrar(datos) {
     throw datosInvalidos('El rol debe ser cliente o administrador');
   }
 
-  if (usuarios.some((u) => u.correo.toLowerCase() === correoLimpio)) {
+  const usuarioExistente = await prisma.usuarios.findFirst({
+    where: { correo: correoLimpio }
+  });
+
+  if (usuarioExistente) {
     throw conflicto('Ya existe un usuario registrado con este correo');
   }
 
-  const nuevoUsuario = {
-    id: siguienteId++,
-    nombre: datos.nombre.trim(),
-    correo: correoLimpio,
-    password: datos.password,
-    rol,
-    fecha_creacion: new Date().toISOString()
-  };
-
-  usuarios.push(nuevoUsuario);
+  const nuevoUsuario = await prisma.usuarios.create({
+    data: {
+      nombre: datos.nombre.trim(),
+      correo: correoLimpio,
+      password: datos.password,
+      rol
+    }
+  });
 
   // Generar token para inicio de sesión inmediato al registrarse
   const token = crypto.randomUUID();
-  sesiones.set(token, nuevoUsuario.id);
+  sesiones.set(token, Number(nuevoUsuario.id));
 
   return {
     usuario: sanitizarUsuario(nuevoUsuario),
@@ -94,20 +69,22 @@ export function registrar(datos) {
   };
 }
 
-export function login({ correo, password }) {
+export async function login({ correo, password }) {
   if (!correo || correo.trim() === '' || !password || password.trim() === '') {
     throw datosInvalidos('Debe ingresar correo y contraseña');
   }
 
   const correoLimpio = correo.trim().toLowerCase();
-  const usuario = usuarios.find((u) => u.correo.toLowerCase() === correoLimpio);
+  const usuario = await prisma.usuarios.findFirst({
+    where: { correo: correoLimpio }
+  });
 
   if (!usuario || usuario.password !== password) {
     throw noAutorizado('Correo o contraseña incorrectos');
   }
 
   const token = crypto.randomUUID();
-  sesiones.set(token, usuario.id);
+  sesiones.set(token, Number(usuario.id));
 
   return {
     usuario: sanitizarUsuario(usuario),
@@ -120,18 +97,25 @@ export function logout(token) {
   return sesiones.delete(token);
 }
 
-export function obtenerPorToken(token) {
+export async function obtenerPorToken(token) {
   if (!token || !sesiones.has(token)) return null;
   const usuarioId = sesiones.get(token);
-  const usuario = usuarios.find((u) => u.id === usuarioId);
+  const usuario = await prisma.usuarios.findUnique({
+    where: { id: BigInt(usuarioId) }
+  });
   return sanitizarUsuario(usuario);
 }
 
-export function obtenerTodos() {
+export async function obtenerTodos() {
+  const usuarios = await prisma.usuarios.findMany({
+    orderBy: { id: 'asc' }
+  });
   return usuarios.map(sanitizarUsuario);
 }
 
-export function obtenerPorId(id) {
-  const usuario = usuarios.find((u) => u.id === id);
+export async function obtenerPorId(id) {
+  const usuario = await prisma.usuarios.findUnique({
+    where: { id: BigInt(id) }
+  });
   return sanitizarUsuario(usuario);
 }

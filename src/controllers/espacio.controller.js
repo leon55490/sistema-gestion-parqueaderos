@@ -3,9 +3,9 @@
 
 import * as servicio from '../services/espacio.service.js';
 
-export function listar(req, res, next) {
+export async function listar(req, res, next) {
   try {
-    const espacios = servicio.obtenerTodos({
+    const espacios = await servicio.obtenerTodos({
       estado: req.query.estado,
       tipo: req.query.tipo
     });
@@ -15,10 +15,10 @@ export function listar(req, res, next) {
   }
 }
 
-export function obtener(req, res, next) {
+export async function obtener(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const espacio = servicio.obtenerPorId(id);
+    const espacio = await servicio.obtenerPorId(id);
     if (!espacio) return res.status(404).json({ error: 'Espacio no encontrado' });
     
     res.json(espacio);
@@ -27,19 +27,19 @@ export function obtener(req, res, next) {
   }
 }
 
-export function crear(req, res, next) {
+export async function crear(req, res, next) {
   try {
-    const nuevo = servicio.crear(req.body);
+    const nuevo = await servicio.crear(req.body);
     res.status(201).json(nuevo);
   } catch (error) {
     next(error);
   }
 }
 
-export function actualizar(req, res, next) {
+export async function actualizar(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const espacio = servicio.actualizar(id, req.body);
+    const espacio = await servicio.actualizar(id, req.body);
     if (!espacio) return res.status(404).json({ error: 'Espacio no encontrado' });
     res.json(espacio);
   } catch (error) {
@@ -47,10 +47,10 @@ export function actualizar(req, res, next) {
   }
 }
 
-export function eliminar(req, res, next) {
+export async function eliminar(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const eliminado = servicio.eliminar(id);
+    const eliminado = await servicio.eliminar(id);
     if (!eliminado) return res.status(404).json({ error: 'Espacio no encontrado' });
     res.status(204).end();
   } catch (error) {
