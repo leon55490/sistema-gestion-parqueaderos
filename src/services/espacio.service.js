@@ -11,7 +11,7 @@ function formatearEspacio(espacio) {
   if (!espacio) return null;
   return {
     ...espacio,
-    id: Number(espacio.id)
+    id: Number(espacio.id),
   };
 }
 
@@ -27,7 +27,7 @@ export async function obtenerTodos(filtros = {}) {
 
   const espacios = await prisma.espacios.findMany({
     where,
-    orderBy: { id: 'asc' }
+    orderBy: { id: 'asc' },
   });
 
   return espacios.map(formatearEspacio);
@@ -35,7 +35,7 @@ export async function obtenerTodos(filtros = {}) {
 
 export async function obtenerPorId(id) {
   const espacio = await prisma.espacios.findUnique({
-    where: { id: BigInt(id) }
+    where: { id: BigInt(id) },
   });
 
   return formatearEspacio(espacio);
@@ -53,8 +53,8 @@ export async function crear(datos) {
   }
 
   const numeroLimpio = datos.numero.trim();
-  const espacioExistente = await prisma.espacios.findFirst({
-    where: { numero: numeroLimpio }
+  const espacioExistente = await prisma.espacios.findUnique({
+    where: { numero: numeroLimpio },
   });
 
   if (espacioExistente) {
@@ -66,8 +66,8 @@ export async function crear(datos) {
       numero: numeroLimpio,
       tipo: datos.tipo,
       estado: datos.estado || 'libre',
-      ubicacion: datos.ubicacion.trim()
-    }
+      ubicacion: datos.ubicacion.trim(),
+    },
   });
 
   return formatearEspacio(nuevo);
@@ -93,8 +93,8 @@ export async function actualizar(id, datos) {
     const duplicado = await prisma.espacios.findFirst({
       where: {
         numero: numeroLimpio,
-        NOT: { id: BigInt(id) }
-      }
+        NOT: { id: BigInt(id) },
+      },
     });
 
     if (duplicado) {
@@ -103,14 +103,14 @@ export async function actualizar(id, datos) {
   }
 
   const data = {};
-  if (datos.numero !== undefined)   data.numero   = datos.numero.trim();
-  if (datos.tipo !== undefined)     data.tipo     = datos.tipo;
-  if (datos.estado !== undefined)   data.estado   = datos.estado;
+  if (datos.numero !== undefined)    data.numero    = datos.numero.trim();
+  if (datos.tipo !== undefined)      data.tipo      = datos.tipo;
+  if (datos.estado !== undefined)    data.estado    = datos.estado;
   if (datos.ubicacion !== undefined) data.ubicacion = datos.ubicacion.trim();
 
   const actualizado = await prisma.espacios.update({
     where: { id: BigInt(id) },
-    data
+    data,
   });
 
   return formatearEspacio(actualizado);
@@ -128,7 +128,7 @@ export async function eliminar(id) {
   }
 
   await prisma.espacios.delete({
-    where: { id: BigInt(id) }
+    where: { id: BigInt(id) },
   });
 
   return true;

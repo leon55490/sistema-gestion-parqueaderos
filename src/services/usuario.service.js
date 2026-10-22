@@ -10,20 +10,30 @@ const sesiones = new Map();
 
 export const ROLES_VALIDOS = ['cliente', 'administrador'];
 
-// Helper para no exponer la contraseña y formatear id
-function sanitizarUsuario(usuario) {
+// Campos públicos que salen en las lecturas: el password NUNCA se selecciona de la BD en consultas públicas
+const camposPublicos = {
+  id: true,
+  created_at: true,
+  nombre: true,
+  correo: true,
+  rol: true,
+};
+
+function formatearUsuario(usuario) {
   if (!usuario) return null;
-  const { password, ...usuarioSinPassword } = usuario;
+  const { password, ...sinPassword } = usuario;
   return {
-    ...usuarioSinPassword,
-    id: Number(usuario.id)
+    ...sinPassword,
+    id: Number(usuario.id),
   };
 }
 
 export async function registrar(datos) {
-  if (!datos.nombre || datos.nombre.trim() === '' ||
-      !datos.correo || datos.correo.trim() === '' ||
-      !datos.password || datos.password.trim() === '') {
+  if (
+    !datos.nombre || datos.nombre.trim() === '' ||
+    !datos.correo || datos.correo.trim() === '' ||
+    !datos.password || datos.password.trim() === ''
+  ) {
     throw datosInvalidos('Nombre, correo y password son obligatorios');
   }
 
@@ -42,8 +52,8 @@ export async function registrar(datos) {
     throw datosInvalidos('El rol debe ser cliente o administrador');
   }
 
-  const usuarioExistente = await prisma.usuarios.findFirst({
-    where: { correo: correoLimpio }
+  const usuarioExistente = await prisma.usuarios.findUnique({
+    where: { correo: correoLimpio },
   });
 
   if (usuarioExistente) {
@@ -55,8 +65,9 @@ export async function registrar(datos) {
       nombre: datos.nombre.trim(),
       correo: correoLimpio,
       password: datos.password,
-      rol
-    }
+      rol,
+    },
+    select: camposPublicos,
   });
 
   // Generar token para inicio de sesión inmediato al registrarse
@@ -64,8 +75,8 @@ export async function registrar(datos) {
   sesiones.set(token, Number(nuevoUsuario.id));
 
   return {
-    usuario: sanitizarUsuario(nuevoUsuario),
-    token
+    usuario: formatearUsuario(nuevoUsuario),
+    token,
   };
 }
 
@@ -75,8 +86,8 @@ export async function login({ correo, password }) {
   }
 
   const correoLimpio = correo.trim().toLowerCase();
-  const usuario = await prisma.usuarios.findFirst({
-    where: { correo: correoLimpio }
+  const usuario = await prisma.usuarios.findUnique({
+    where: { correo: correoLimpio },
   });
 
   if (!usuario || usuario.password !== password) {
@@ -87,8 +98,8 @@ export async function login({ correo, password }) {
   sesiones.set(token, Number(usuario.id));
 
   return {
-    usuario: sanitizarUsuario(usuario),
-    token
+    usuario: formatearUsuario(usuario),
+    token,
   };
 }
 
@@ -101,21 +112,24 @@ export async function obtenerPorToken(token) {
   if (!token || !sesiones.has(token)) return null;
   const usuarioId = sesiones.get(token);
   const usuario = await prisma.usuarios.findUnique({
-    where: { id: BigInt(usuarioId) }
+    where: { id: BigInt(usuarioId) },
+    select: camposPublicos,
   });
-  return sanitizarUsuario(usuario);
+  return formatearUsuario(usuario);
 }
 
 export async function obtenerTodos() {
   const usuarios = await prisma.usuarios.findMany({
-    orderBy: { id: 'asc' }
+    select: camposPublicos,
+    orderBy: { id: 'asc' },
   });
-  return usuarios.map(sanitizarUsuario);
+  return usuarios.map(formatearUsuario);
 }
 
 export async function obtenerPorId(id) {
   const usuario = await prisma.usuarios.findUnique({
-    where: { id: BigInt(id) }
+    where: { id: BigInt(id) },
+    select: camposPublicos,
   });
-  return sanitizarUsuario(usuario);
+  return formatearUsuario(usuario);
 }

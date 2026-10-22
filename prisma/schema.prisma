@@ -22,7 +22,7 @@ model entrada_salida {
 model espacios {
   id              BigInt            @id @default(autoincrement())
   created_at      DateTime          @default(now()) @db.Timestamptz(6)
-  numero          String?
+  numero          String?           @unique
   tipo            tipo_vehiculo?
   estado          String?
   ubicacion       String?
@@ -62,7 +62,7 @@ model reservas {
 model tarifas {
   id              BigInt            @id @default(autoincrement())
   created_at      DateTime          @default(now()) @db.Timestamptz(6)
-  tipo_vehiculo   tipo_vehiculo?
+  tipo_vehiculo   tipo_vehiculo?    @unique
   precio_hora     Decimal?          @db.Decimal
   precio_dia      Decimal?          @db.Decimal
   fecha_inicio    DateTime?         @db.Timestamptz(6)
@@ -75,7 +75,7 @@ model usuarios {
   id         BigInt     @id @default(autoincrement())
   created_at DateTime   @default(now()) @db.Timestamptz(6)
   nombre     String?
-  correo     String?
+  correo     String?    @unique
   rol        String?
   password   String?
   reservas   reservas[]
@@ -85,7 +85,7 @@ model usuarios {
 model vehiculos {
   id         BigInt        @id @default(autoincrement())
   created_at DateTime      @default(now()) @db.Timestamptz(6)
-  placa      String?
+  placa      String?       @unique
   marca      String?
   modelo     String?
   color      String?

@@ -6,6 +6,7 @@ import morgan from 'morgan';
 import espaciosRouter from './routes/espacio.routes.js';
 import authRouter from './routes/auth.routes.js';
 import usuariosRouter from './routes/usuario.routes.js';
+import reservasRouter from './routes/reserva.routes.js';
 import { middlewareMantenimiento } from './middlewares/mantenimiento.js';
 import { manejadorErrores } from './middlewares/errores.js';
 
@@ -16,6 +17,17 @@ BigInt.prototype.toJSON = function () {
   return Number(this);
 };
 
+// CORS para permitir peticiones desde el frontend (Vite)
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-api-key');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+
 // Middlewares globales
 app.use(morgan('dev')); // Logger
 app.use(express.json()); // Parseo automático del body a JSON
@@ -24,10 +36,11 @@ app.use(express.json()); // Parseo automático del body a JSON
 app.use(middlewareMantenimiento);
 
 // Rutas
-app.get('/', (req, res) => res.json({ nombre: 'Sistema de Gestión de Parqueaderos API', version: '2.0 (Express)' }));
+app.get('/', (req, res) => res.json({ nombre: 'Sistema de Gestión de Parqueaderos API', version: '2.0 (Express + Prisma)' }));
 app.use('/api/auth', authRouter);
 app.use('/api/usuarios', usuariosRouter);
 app.use('/api/espacios', espaciosRouter);
+app.use('/api/reservas', reservasRouter);
 
 // 404 por defecto
 app.use((req, res) => {

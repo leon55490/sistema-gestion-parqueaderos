@@ -10,40 +10,269 @@ El sistema busca evitar conflictos de reservas y calcular correctamente el costo
 
 ---
 
-## 🚀 API REST (Express)
+## 🚀 API REST (Express + Prisma 7 + Supabase)
 
-El proyecto cuenta con una API REST desarrollada en Node.js utilizando **Express**, estructurada bajo una arquitectura de tres capas.
+El proyecto cuenta con una API REST desarrollada en Node.js (ES Modules) utilizando **Express 5**, estructurada bajo una arquitectura de tres capas, con persistencia en **PostgreSQL (Supabase)** a través de **Prisma 7**.
 
-- **Documentacion en Postman**: [Documentacion Servicios REST](https://documenter.getpostman.com/view/10014372/2sBYHNVhYa)
+- **Documentación en Postman**: [Documentación Servicios REST](https://documenter.getpostman.com/view/10014372/2sBYHNVhYa)
 
-### Arquitectura de Capas
+### Estado Actual del Proyecto (Implementado vs. Próximos Módulos)
 
-- **Routes (`src/routes/`)**: Define las URLs y métodos HTTP de los endpoints.
-- **Controllers (`src/controllers/`)**: Capa de presentación HTTP. Recibe la petición (`req`), extrae parámetros/body, llama al servicio y formatea la respuesta (`res`) manejando los códigos de estado HTTP correspondientes.
-- **Services (`src/services/`)**: Capa de negocio y datos. Ejecuta las validaciones de negocio del dominio, procesa la información y no tiene conocimiento del contexto HTTP.
+| Módulo / Funcionalidad | Estado | Detalle de Implementación |
+| --- | --- | --- |
+| **Base de Datos y Esquema Prisma** | ✅ Implementado | 7 modelos en `prisma/schema.prisma`, migración SQL documentada en `prisma/migrations/` y restricciones `@unique` en Supabase. |
+| **Seed Idempotente (`upsert`)** | ✅ Implementado | `prisma/seed.js` carga usuarios, espacios, tarifas y vehículos usando `upsert` (`ON CONFLICT DO UPDATE`), ejecutable múltiples veces sin duplicar datos. |
+| **Autenticación (`/api/auth`)** | ✅ Implementado | Registro, login, perfil y logout contra PostgreSQL con tokens `Bearer` y middlewares de sesión/roles. |
+| **Usuarios (`/api/usuarios`)** | ✅ Implementado | Listado general (solo `administrador`) y consulta por ID usando `select` explícito para nunca exponer `password`. |
+| **Espacios (`/api/espacios`)** | ✅ Implementado | CRUD completo con filtros (`estado`, `tipo`), validaciones de negocio y protección por `x-api-key`. |
+| **Reservas Transaccionales (`/api/reservas`)** | ✅ Implementado | Creación con `prisma.$transaction`, bloqueo atómico de espacios (`updateMany`), lectura con `include`/`select` (sin N+1), filtros y paginación con `Promise.all`. |
+| **Pruebas de Rollback y Concurrencia** | ✅ Implementado | Scripts en `experimentos/rollback-reserva.mjs` y `experimentos/carrera-reservas.mjs`. |
+| **CRUD independiente de Vehículos, Tarifas y Entradas/Salidas** | 🔜 En esquema BD | Tablas y relaciones ya creadas en Supabase y cargadas en el seed; pendientes de exponer sus propios endpoints CRUD dedicados. |
+
+---
+
+## 🗄️ Modelo de Base de Datos y Relaciones (1:1, 1:N y N:M)
+
+El esquema relacional en PostgreSQL (Supabase) está definido en [`prisma/schema.prisma`](prisma/schema.prisma) y su traducción exacta a SQL se encuentra en [`prisma/migrations/20261022000000_esquema_parqueadero/migration.sql`](prisma/migrations/20261022000000_esquema_parqueadero/migration.sql).
+
+### 1. Relaciones `1:N` (Uno a Muchos)
+
+- **`USUARIO` (1) ──< `RESERVA` (N)**: Un usuario puede realizar muchas reservas, pero cada reserva pertenece a un único usuario.
+  - **En Prisma**: En el modelo `usuarios` se declara `reservas reservas[]` y en `reservas` se declara `usuario_id BigInt?` junto con `usuarios @relation(fields: [usuario_id], references: [id])`.
+  - **¿Dónde vive en el SQL?**: Vive en la tabla del lado **"Muchos" (`reservas`)** mediante la columna `usuario_id` y su restricción `FOREIGN KEY`:
+    ```sql
+    ALTER TABLE "reservas" ADD CONSTRAINT "reservas_usuario_id_fkey"
+        FOREIGN KEY ("usuario_id") REFERENCES "usuarios"("id");
+    ```
+- **`VEHICULO` (1) ──< `RESERVA` (N)**: Un vehículo puede estar asociado a múltiples reservas en distintas fechas, pero cada reserva se asocia a un vehículo específico.
+  - **¿Dónde vive en el SQL?**: En la tabla `reservas` mediante la llave foránea `vehiculo_id` que apunta a `vehiculos(id)`.
+- **`USUARIO` (1) ──< `VEHICULO` (N)** *(Diseño objetivo del dominio)*: Un usuario puede registrar varios vehículos a su nombre.
+
+### 2. Relación `N:M` (Muchos a Muchos con Tabla Intermedia Explícita)
+
+- **`RESERVA` (N) >──< `ESPACIO` (M)** *(y `TARIFA`)* a través de **`RESERVA_ESPACIO`**:
+  - **Por qué es `N:M`**: Una misma reserva puede incluir uno o varios espacios de parqueo, y un mismo espacio de parqueo puede ser reservado muchas veces a lo largo del tiempo en distintas reservas.
+  - **Por qué usa tabla intermedia explícita (`reserva_espacio`)**: Además de enlazar la reserva con el espacio, la relación necesita guardar datos propios del momento en que se reservó: qué tarifa se aplicó (`tarifa_id`), el **precio congelado** (`precio_aplicado`) y la fecha de asignación (`fecha_reserva`). Si mañana sube el precio de la tarifa general, las reservas históricas conservan su `precio_aplicado` intacto.
+  - **¿Dónde vive en el SQL?**: Vive en la tabla intermedia **`reserva_espacio`**, que descompone la relación `N:M` en relaciones `1:N` mediante tres llaves foráneas (`FOREIGN KEY`):
+    ```sql
+    ALTER TABLE "reserva_espacio" ADD CONSTRAINT "reserva_espacio_reserva_id_fkey"
+        FOREIGN KEY ("reserva_id") REFERENCES "reservas"("id");
+
+    ALTER TABLE "reserva_espacio" ADD CONSTRAINT "reserva_espacio_espacio_id_fkey"
+        FOREIGN KEY ("espacio_id") REFERENCES "espacios"("id");
+
+    ALTER TABLE "reserva_espacio" ADD CONSTRAINT "reserva_espacio_tarifa_id_fkey"
+        FOREIGN KEY ("tarifa_id") REFERENCES "tarifas"("id");
+    ```
+
+### 3. Relación `1:1` (Uno a Uno)
+
+- **`RESERVA` (1) ── (0..1) `ENTRADA_SALIDA`**:
+  - Cada reserva registra su evento físico de ingreso y salida del vehículo en la tabla `entrada_salida` (`fecha_entrada`, `fecha_salida` y `costo_total`).
+  - **¿Dónde vive en el SQL?**: En la tabla `entrada_salida` a través de la llave foránea `reserva_id` que referencia a `reservas(id)`.
+
+---
+
+## 🌱 Seed Idempotente (`prisma/seed.js`)
+
+El archivo [`prisma/seed.js`](prisma/seed.js) puebla la base de datos con los datos iniciales de prueba (**3 usuarios, 6 espacios, 3 tarifas y 3 vehículos**) y se puede ejecutar **muchas veces seguidas sin duplicar información**:
+
+1. **Restricciones `@unique`**: Se definieron campos únicos sobre la clave natural de cada modelo (`usuarios.correo`, `espacios.numero`, `tarifas.tipo_vehiculo` y `vehiculos.placa`).
+2. **Uso de `upsert`**: En lugar de usar `create` directo, cada registro se inserta con `prisma.<modelo>.upsert({ where, update, create })`:
+   ```js
+   await prisma.espacios.upsert({
+     where: { numero: e.numero },
+     update: { tipo: e.tipo, estado: e.estado, ubicacion: e.ubicacion },
+     create: e,
+   });
+   ```
+   En PostgreSQL esto se traduce en `INSERT INTO ... ON CONFLICT ("numero") DO UPDATE SET ...`: si el registro no existe lo crea, y si ya existe únicamente actualiza sus datos sin crear filas duplicadas.
+
+### Datos cargados por `npx prisma db seed`
+
+#### Usuarios de Prueba
+
+| Rol             | Nombre                    | Correo                  | Contraseña   |
+| --------------- | ------------------------- | ----------------------- | ------------ |
+| `administrador` | Administrador Principal   | `admin@parqueadero.com` | `admin123`   |
+| `cliente`       | Carlos Pérez              | `carlos@cliente.com`    | `cliente123` |
+| `cliente`       | María Gómez               | `maria@cliente.com`     | `cliente123` |
+
+> [!NOTE]
+> Las **sesiones (tokens)** se almacenan en memoria (`Map` en `src/services/usuario.service.js`): al reiniciar el servidor es necesario volver a iniciar sesión en `/api/auth/login`.
+
+#### Espacios Iniciales
+
+| Número | Tipo        | Estado      | Ubicación         |
+| ------ | ----------- | ----------- | ----------------- |
+| `A-01` | `carro`     | `libre`     | Piso 1 - Norte    |
+| `A-02` | `carro`     | `ocupado`   | Piso 1 - Norte    |
+| `A-03` | `carro`     | `reservado` | Piso 1 - Sur      |
+| `M-01` | `moto`      | `libre`     | Piso 1 - Este     |
+| `M-02` | `moto`      | `libre`     | Piso 1 - Este     |
+| `B-01` | `bicicleta` | `libre`     | Entrada Principal |
+
+#### Tarifas y Vehículos Iniciales
+
+| Tipo de Vehículo | Precio Hora | Precio Día | Vehículo de Prueba (Placa / Marca) |
+| ---------------- | ----------- | ---------- | ---------------------------------- |
+| `carro`          | `4000`      | `25000`    | `ABC-123` (Mazda 3 Rojo)           |
+| `moto`           | `2000`      | `12000`    | `XYZ-98D` (Yamaha FZ Negro)        |
+| `bicicleta`      | `1000`      | `5000`     | `BICI-01` (GW Hyena Azul)          |
+
+---
+
+## 🔒 Transacciones (`$transaction`), Rollback, Concurrencia y Consultas Eficientes
+
+### 1. Creación de Reserva con `$transaction` y Rollback Automático
+
+En [`src/services/reserva.service.js`](src/services/reserva.service.js), la función `crearReserva` ejecuta todas las operaciones dentro de `prisma.$transaction(async (tx) => { ... })`:
+
+1. Verifica que el `usuario` (y `vehículo`, si se indica) existan.
+2. Por cada espacio solicitado en `items`:
+   - Verifica que el espacio exista.
+   - Cambia su estado de `'libre'` a `'reservado'`.
+   - Consulta la tarifa vigente en la base de datos según el `tipo` de espacio (el precio jamás se toma del body del cliente) y calcula `precio_aplicado`.
+3. Crea la fila en `reservas` y sus filas asociadas en `reserva_espacio` mediante una **escritura anidada** (`reserva_espacio: { create: itemsParaCrear }`).
+
+**¿Qué pasa si algo falla a mitad de camino?**
+Si una reserva solicita 2 espacios (ej. `A-01` que está `libre` y `A-02` que está `ocupado`), el primer espacio alcanza a cambiar a `'reservado'` dentro de la transacción, pero al intentar reservar `A-02` se lanza `throw conflicto(...)`. Prisma aborta la transacción y ejecuta un **`ROLLBACK` automático** en PostgreSQL: `A-01` vuelve exactamente a `'libre'` y no queda ninguna reserva huérfana.
+
+- **Prueba automática de Rollback**:
+  ```bash
+  node experimentos/rollback-reserva.mjs
+  ```
+
+### 2. ¿Qué garantiza una transacción y qué no? (Reservas Simultáneas / Concurrencia)
+
+- **Lo que SÍ garantiza `$transaction` por sí sola**: **Atomicidad (todo o nada)** ante errores dentro de su bloque.
+- **Lo que NO garantiza por sí sola**: Si 20 clientes intentan reservar el mismo espacio libre (`A-01`) **al mismo tiempo** y el código primero leyera con `findUnique` en JavaScript (`if (espacio.estado === 'libre')`) y luego hiciera `update`, las 20 peticiones leerían `'libre'` simultáneamente y las 20 reservas se aprobarían sobre el mismo espacio (*race condition*).
+- **Cómo se evita la condición de carrera en este proyecto**: La condición `estado: 'libre'` viaja **dentro del `UPDATE` en SQL** usando `updateMany`:
+  ```js
+  const { count } = await tx.espacios.updateMany({
+    where: { id: espacio.id, estado: 'libre' },
+    data: { estado: 'reservado' },
+  });
+  if (count === 0) {
+    throw conflicto(`El espacio "${espacio.numero}" no está disponible para reservar`);
+  }
+  ```
+  PostgreSQL bloquea la fila durante el `UPDATE`: **exactamente 1 petición** logra `count = 1` (`201 Created`) y las otras **19 peticiones** reciben `count = 0`, lanzando `409 Conflict` con `ROLLBACK`.
+
+- **Prueba automática de Concurrencia (20 peticiones simultáneas)**:
+  ```bash
+  node experimentos/carrera-reservas.mjs
+  ```
+
+### 3. Lectura con `include`/`select`, Filtros y Paginación (Sin exponer `password` y sin problema N+1)
+
+- **Protección de `password` con `select`**: Tanto en `usuario.service.js` (`camposPublicos`) como en `reserva.service.js` (`conDetalle`), el modelo `usuarios` se consulta siempre con `select: { id: true, nombre: true, correo: true, rol: true }`. El campo `password` nunca sale de la base de datos en lecturas.
+- **Sin problema N+1 (`include` anidado)**: Al listar o consultar reservas, Prisma resuelve en bloque el usuario, el vehículo y la relación `N:M` (`reserva_espacio` con sus `espacios` y `tarifas`) mediante `include`, evitando ejecutar consultas adicionales dentro de ciclos `for`.
+
+#### ¿Cómo funciona la Paginación y los Filtros (`listarReservas`)?
+
+En [`src/services/reserva.service.js`](src/services/reserva.service.js), el endpoint `GET /api/reservas` recibe por query params `estado`, `desde`, `pagina` (por defecto `1`) y `porPagina` (por defecto `10`, máximo `50`):
+
+1. **Construcción dinámica del filtro (`where`)**:
+   ```js
+   const where = {
+     estado: estado || undefined, // Si no se envía, Prisma ignora las propiedades en undefined
+     created_at: desde ? { gte: new Date(desde) } : undefined,
+   };
+   ```
+2. **Cálculo de desplazamiento (`skip` y `take`)**:
+   - `skip: (pagina - 1) * porPagina` → Calcula cuántos registros saltar en PostgreSQL (`OFFSET`). Por ejemplo, en la `pagina = 2` con `porPagina = 5`, salta los primeros `(2 - 1) * 5 = 5` registros.
+   - `take: porPagina` → Indica cuántos registros traer en esa página (`LIMIT`).
+3. **Dos consultas en paralelo con `Promise.all`**:
+   Para armar la respuesta paginada se necesitan tanto los registros de la página actual (`findMany`) como el total global de registros que cumplen el filtro (`count`). Como son dos consultas independientes, se disparan al mismo tiempo con `Promise.all`:
+   ```js
+   const [datos, total] = await Promise.all([
+     prisma.reservas.findMany({
+       where,
+       orderBy: { created_at: 'desc' },
+       skip: (pagina - 1) * porPagina,
+       take: porPagina,
+       include: conDetalle,
+     }),
+     prisma.reservas.count({ where }),
+   ]);
+   ```
+4. **Metadatos de paginación en la respuesta**:
+   Se calcula `totalPaginas = Math.ceil(total / porPagina)` y se devuelve un objeto estructurado con `datos` y `paginacion`:
+   ```json
+   {
+     "datos": [ /* reservas de la página solicitada */ ],
+     "paginacion": {
+       "pagina": 1,
+       "porPagina": 5,
+       "total": 12,
+       "totalPaginas": 3
+     }
+   }
+   ```
+
+---
+
+## 🛠️ Tecnologías y Arquitectura de Capas
+
+| Herramienta | Versión | Uso |
+| --- | --- | --- |
+| Express | `^5.2.1` | Servidor HTTP y enrutamiento |
+| Prisma (`prisma` / `@prisma/client`) | `^7.10.1` | ORM y cliente de base de datos tipado |
+| `@prisma/adapter-pg` | `^7.10.1` | Adaptador de conexión PostgreSQL para Prisma 7 |
+| PostgreSQL (Supabase) | Cloud | Base de datos relacional |
+| express-validator | `^7.3.2` | Validación de datos de entrada (`body`, `param`, `query`) |
+| dotenv | `^18.0.8` | Carga de variables de entorno (`.env`) |
+| morgan | `^1.12.1` | Registro (logger) de peticiones HTTP |
+| nodemon | `^3.1.14` | Recarga automática del servidor en desarrollo |
+
+### Estructura del Proyecto
+
+```text
+sistema-gestion-parqueaderos/
+├── docs/                        # Diagramas UML, BPMN y colección Postman
+├── experimentos/
+│   ├── carrera-reservas.mjs     # Prueba de concurrencia: 20 reservas simultáneas al mismo espacio
+│   └── rollback-reserva.mjs     # Prueba de atomicidad ($transaction): rollback ante fallo parcial
+├── prisma/
+│   ├── migrations/              # SQL del esquema (CREATE TABLE, UNIQUE INDEX y FOREIGN KEY 1-N / N-M)
+│   ├── schema.prisma            # Esquema de modelos de PostgreSQL (Supabase)
+│   └── seed.js                  # Script idempotente con upsert (usuarios, espacios, tarifas, vehículos)
+├── src/
+│   ├── controllers/             # Capa de presentación HTTP (auth, usuario, espacio, reserva)
+│   ├── generated/prisma/        # Cliente de Prisma autogenerado (ignorado en git)
+│   ├── middlewares/             # Middlewares (auth, apiKey, errores, mantenimiento, validar)
+│   ├── routes/                  # Definición de endpoints y reglas de express-validator
+│   ├── services/                # Lógica de negocio y consultas con Prisma
+│   ├── app.js                   # Configuración de Express, CORS, middlewares globales y rutas
+│   ├── db.js                    # Instancia única de PrismaClient con @prisma/adapter-pg
+│   ├── errores.js               # Clase ErrorHttp y helpers (400, 401, 403, 404, 409)
+│   └── server.js                # Punto de entrada del servidor HTTP
+├── .env                         # Variables de entorno (ignorado por git)
+├── package.json
+└── prisma.config.js             # Configuración de Prisma 7 (schema, migrations y seed)
+```
 
 ### Middlewares Implementados
 
 - **Morgan**: Registro de peticiones HTTP en consola.
-- **express-validator**: Middleware central en `src/middlewares/validar.js` para recolectar errores. Las reglas de validación se configuran por ruta, protegiendo a la API de datos inválidos (corta la petición con 400 Bad Request y un reporte detallado).
-- **Manejo de Errores Centralizado**: Middleware (`src/middlewares/errores.js`) que procesa excepciones capturadas globalmente. En conjunto con la clase `ErrorHttp` (`src/errores.js`), permite lanzar errores descriptivos desde los `Services` (ej: 404, 409) limpiando los `Controllers` de condicionales HTTP.
-- **Modo Mantenimiento**: Middleware global (`src/middlewares/mantenimiento.js`) que bloquea la API con un código `503` si la variable de entorno `MANTENIMIENTO=true` está configurada.
-- **API Key**: Middleware de protección (`src/middlewares/apiKey.js`) aplicado a rutas específicas, exigiendo el header `x-api-key`.
-- **Autenticación y Roles**: Middlewares (`src/middlewares/auth.js`):
-  - `autenticarUsuario`: Valida el token de sesión en el header `Authorization: Bearer <token>`.
-  - `requiereRol(...roles)`: Autoriza el acceso únicamente a los roles indicados (ej: `administrador`, `cliente`).
+- **express-validator**: Middleware central en `src/middlewares/validar.js` para recolectar errores y responder `400 Bad Request` con detalle por campo.
+- **Manejo de Errores Centralizado**: Middleware (`src/middlewares/errores.js`) que traduce instancias de `ErrorHttp` (`src/errores.js`) a respuestas JSON limpias.
+- **Modo Mantenimiento**: Middleware global (`src/middlewares/mantenimiento.js`) que bloquea la API con `503` si `MANTENIMIENTO=true`.
+- **API Key**: Middleware (`src/middlewares/apiKey.js`) que exige el header `x-api-key: secreta123` para eliminar espacios.
+- **Autenticación y Roles**: Middlewares (`src/middlewares/auth.js`) con `autenticarUsuario` y `requiereRol(...roles)`.
 
-### Usuarios de Prueba (En Memoria)
+---
 
-| Rol             | Correo                  | Contraseña   |
-| --------------- | ----------------------- | ------------ |
-| `administrador` | `admin@parqueadero.com` | `admin123`   |
-| `cliente`       | `carlos@cliente.com`    | `cliente123` |
-| `cliente`       | `maria@cliente.com`     | `cliente123` |
+## 📡 Endpoints de la API
 
-### Endpoints
+### General
 
-#### Autenticación (`/api/auth`)
+| Método | Endpoint | Descripción      |
+| ------ | -------- | ---------------- |
+| `GET`  | `/`      | Estado de la API |
+
+### Autenticación (`/api/auth`)
 
 | Método | Endpoint             | Descripción                                               | Acceso         |
 | ------ | -------------------- | --------------------------------------------------------- | -------------- |
@@ -52,40 +281,75 @@ El proyecto cuenta con una API REST desarrollada en Node.js utilizando **Express
 | `GET`  | `/api/auth/perfil`   | Consultar perfil del usuario autenticado                  | Requiere Token |
 | `POST` | `/api/auth/logout`   | Cerrar sesión e invalidar token                           | Requiere Token |
 
-#### Usuarios (`/api/usuarios`)
+### Usuarios (`/api/usuarios`)
 
 | Método | Endpoint            | Descripción               | Acceso                             |
 | ------ | ------------------- | ------------------------- | ---------------------------------- |
 | `GET`  | `/api/usuarios`     | Listar todos los usuarios | Solo `administrador`               |
 | `GET`  | `/api/usuarios/:id` | Ver usuario por ID        | `administrador` o el mismo usuario |
 
-#### Espacios (`/api/espacios`)
+### Espacios (`/api/espacios`)
 
 | Método   | Endpoint                     | Descripción                                                    |
 | -------- | ---------------------------- | -------------------------------------------------------------- |
-| `GET`    | `/`                          | Estado de la API                                               |
 | `GET`    | `/api/espacios`              | Listar todos los espacios                                      |
-| `GET`    | `/api/espacios?estado=libre` | Filtrar espacios por estado (ej: libre, ocupado)               |
-| `GET`    | `/api/espacios?tipo=moto`    | Filtrar espacios por tipo (ej: carro, moto)                    |
+| `GET`    | `/api/espacios?estado=libre` | Filtrar espacios por estado (`libre`, `ocupado`, `reservado`, `mantenimiento`) |
+| `GET`    | `/api/espacios?tipo=moto`    | Filtrar espacios por tipo (`carro`, `moto`, `bicicleta`)       |
 | `GET`    | `/api/espacios/:id`          | Ver detalles de un espacio específico                          |
-| `POST`   | `/api/espacios`              | Crear un nuevo espacio (aplica validaciones de negocio)        |
-| `PUT`    | `/api/espacios/:id`          | Actualizar la información de un espacio existente              |
-| `DELETE` | `/api/espacios/:id`          | Eliminar un espacio (Requiere Header: `x-api-key: secreta123`) |
+| `POST`   | `/api/espacios`              | Crear un nuevo espacio (valida unicidad de `numero`)           |
+| `PUT`    | `/api/espacios/:id`          | Actualizar un espacio (impide cambiar `tipo` si está `ocupado`)|
+| `DELETE` | `/api/espacios/:id`          | Eliminar un espacio (Requiere Header: `x-api-key: secreta123`; no permite eliminar si está `ocupado` o `reservado`) |
 
-### Cómo ejecutar el proyecto
+### Reservas (`/api/reservas`)
 
-1. Instalar las dependencias:
+| Método   | Endpoint                     | Descripción                                                    |
+| -------- | ---------------------------- | -------------------------------------------------------------- |
+| `GET`    | `/api/reservas`              | Listar reservas con paginación (`pagina`, `porPagina`), filtros (`estado`, `desde`) e `include`/`select` |
+| `GET`    | `/api/reservas/:id`          | Obtener detalle de una reserva con usuario (sin `password`), vehículo, espacios y tarifas |
+| `POST`   | `/api/reservas`              | Crear reserva con `$transaction` (marca espacios como `reservado` y congela `precio_aplicado`) |
+| `PATCH`  | `/api/reservas/:id/estado`   | Cambiar estado (`en_curso`, `completada`, `cancelada`; libera espacios al finalizar/cancelar) |
+
+---
+
+## ⚙️ Cómo ejecutar el proyecto
+
+> **Importante:** Todos los comandos deben ejecutarse desde la raíz del proyecto (`sistema-gestion-parqueaderos/`).
+
+1. Instalar las dependencias (el script `postinstall` ejecuta `prisma generate` automáticamente):
    ```bash
    npm install
    ```
-2. Arrancar el servidor en modo desarrollo (con auto-recarga gracias a Nodemon):
+2. Crear el archivo `.env` en la raíz del proyecto con las credenciales de Supabase:
+   ```env
+   DATABASE_URL="postgresql://usuario:password@host:puerto/postgres"
+   PORT=3600
+   MANTENIMIENTO=false
+   ```
+3. Generar el cliente de Prisma (necesario si `src/generated/` no existe o después de un `git pull` que actualice `schema.prisma`):
+   ```bash
+   npx prisma generate
+   ```
+4. Cargar los datos iniciales (usuarios, espacios, tarifas y vehículos). Se puede ejecutar varias veces sin duplicar registros:
+   ```bash
+   npx prisma db seed
+   ```
+5. Arrancar el servidor en modo desarrollo (con auto-recarga gracias a Nodemon):
    ```bash
    npm run dev
    ```
-3. La API estará disponible en: `http://localhost:3000`
+6. Probar los experimentos de rollback y concurrencia (con el servidor corriendo en otra terminal):
+   ```bash
+   node experimentos/rollback-reserva.mjs
+   node experimentos/carrera-reservas.mjs
+   ```
 
-> [!NOTE]
-> Se proveerá una colección de Postman oficial del proyecto ubicada en `docs/postman/` (Avance 1) con peticiones pre-configuradas para probar los diferentes casos de éxito y de error de la API.
+### Variables de entorno
+
+| Variable        | Obligatoria | Descripción                                               |
+| --------------- | ----------- | --------------------------------------------------------- |
+| `DATABASE_URL`  | Sí          | Cadena de conexión a PostgreSQL (Supabase)                |
+| `PORT`          | No          | Puerto del servidor (por defecto `3000` o `3600` en `.env`)|
+| `MANTENIMIENTO` | No          | Si vale `true`, la API responde `503` a todas las rutas   |
 
 ---
 
@@ -181,6 +445,17 @@ erDiagram
         decimal costo_total
     }
 ```
+
+> [!WARNING]
+> El diagrama anterior es el **diseño objetivo**. El `prisma/schema.prisma` actual (en Supabase) todavía tiene estas diferencias que se completarán en siguientes iteraciones:
+>
+> | Diagrama ER | Estado actual en `schema.prisma` |
+> | --- | --- |
+> | `VEHICULO.usuario_id` (`USUARIO 1:N VEHICULO`) | La tabla `vehiculos` aún no tiene la columna `usuario_id` |
+> | `TARIFA.activa` | La columna `activa` aún no existe en `tarifas` |
+> | `RESERVA 1:1 ENTRADA_SALIDA` | Está modelada como `1:N` (`entrada_salida[]`, pendiente agregar `@unique` en `reserva_id`) |
+> | `fecha_creacion` | La columna se llama `created_at` |
+> | `id` como `int` | Los `id` son `BigInt` (convertidos a `Number` al serializar en JSON) |
 
 ### Diagrama BPMN
 

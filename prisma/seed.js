@@ -1,42 +1,50 @@
-// prisma/seed.js — Carga de datos iniciales en Supabase
+// Datos de arranque del Sistema de Gestión de Parqueaderos.
+// Se puede ejecutar muchas veces sin duplicar información gracias a upsert.
 import { prisma } from '../src/db.js';
 
 async function main() {
-  console.log('Iniciando carga de datos semilla (seed)...');
+  console.log('Iniciando carga de datos semilla (seed) con upsert...');
 
-  // 1. Usuarios iniciales
+  // Asegurar índices UNIQUE en PostgreSQL para que ON CONFLICT (upsert) funcione sin duplicar filas
+  await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "usuarios_correo_key" ON "usuarios"("correo")');
+  await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "espacios_numero_key" ON "espacios"("numero")');
+  await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "vehiculos_placa_key" ON "vehiculos"("placa")');
+  await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "tarifas_tipo_vehiculo_key" ON "tarifas"("tipo_vehiculo")');
+
+  // 1. Usuarios iniciales (upsert por correo @unique)
   const usuarios = [
     {
       nombre: 'Administrador Principal',
       correo: 'admin@parqueadero.com',
       password: 'admin123',
-      rol: 'administrador'
+      rol: 'administrador',
     },
     {
       nombre: 'Carlos Pérez',
       correo: 'carlos@cliente.com',
       password: 'cliente123',
-      rol: 'cliente'
+      rol: 'cliente',
     },
     {
       nombre: 'María Gómez',
       correo: 'maria@cliente.com',
       password: 'cliente123',
-      rol: 'cliente'
-    }
+      rol: 'cliente',
+    },
   ];
 
   for (const u of usuarios) {
-    const existe = await prisma.usuarios.findFirst({
-      where: { correo: u.correo }
+    await prisma.usuarios.upsert({
+      where: { correo: u.correo },
+      update: {
+        nombre: u.nombre,
+        rol: u.rol,
+      },
+      create: u,
     });
-    if (!existe) {
-      await prisma.usuarios.create({ data: u });
-      console.log(`Usuario creado: ${u.correo}`);
-    }
   }
 
-  // 2. Espacios iniciales
+  // 2. Espacios iniciales (upsert por numero @unique)
   const espacios = [
     { numero: 'A-01', tipo: 'carro', estado: 'libre', ubicacion: 'Piso 1 - Norte' },
     { numero: 'A-02', tipo: 'carro', estado: 'ocupado', ubicacion: 'Piso 1 - Norte' },
@@ -47,23 +55,76 @@ async function main() {
   ];
 
   for (const e of espacios) {
-    const existe = await prisma.espacios.findFirst({
-      where: { numero: e.numero }
+    await prisma.espacios.upsert({
+      where: { numero: e.numero },
+      update: {
+        tipo: e.tipo,
+        estado: e.estado,
+        ubicacion: e.ubicacion,
+      },
+      create: e,
     });
-    if (!existe) {
-      await prisma.espacios.create({ data: e });
-      console.log(`Espacio creado: ${e.numero}`);
-    }
   }
 
-  console.log('Seed completado con éxito!');
+  // 3. Tarifas iniciales por tipo de vehículo (upsert por tipo_vehiculo @unique)
+  const tarifas = [
+    {
+      tipo_vehiculo: 'carro',
+      precio_hora: 4000,
+      precio_dia: 25000,
+      fecha_inicio: new Date('2026-01-01T00:00:00Z'),
+    },
+    {
+      tipo_vehiculo: 'moto',
+      precio_hora: 2000,
+      precio_dia: 12000,
+      fecha_inicio: new Date('2026-01-01T00:00:00Z'),
+    },
+    {
+      tipo_vehiculo: 'bicicleta',
+      precio_hora: 1000,
+      precio_dia: 5000,
+      fecha_inicio: new Date('2026-01-01T00:00:00Z'),
+    },
+  ];
+
+  for (const t of tarifas) {
+    await prisma.tarifas.upsert({
+      where: { tipo_vehiculo: t.tipo_vehiculo },
+      update: {
+        precio_hora: t.precio_hora,
+        precio_dia: t.precio_dia,
+      },
+      create: t,
+    });
+  }
+
+  // 4. Vehículos iniciales (upsert por placa @unique)
+  const vehiculos = [
+    { placa: 'ABC-123', marca: 'Mazda', modelo: '3', color: 'Rojo', tipo: 'carro' },
+    { placa: 'XYZ-98D', marca: 'Yamaha', modelo: 'FZ', color: 'Negro', tipo: 'moto' },
+    { placa: 'BICI-01', marca: 'GW', modelo: 'Hyena', color: 'Azul', tipo: 'bicicleta' },
+  ];
+
+  for (const v of vehiculos) {
+    await prisma.vehiculos.upsert({
+      where: { placa: v.placa },
+      update: {
+        marca: v.marca,
+        modelo: v.modelo,
+        color: v.color,
+        tipo: v.tipo,
+      },
+      create: v,
+    });
+  }
+
+  console.log('Seed completado: 3 usuarios, 6 espacios, 3 tarifas y 3 vehículos');
 }
 
 main()
-  .catch((e) => {
-    console.error('Error durante el seed:', e);
-    process.exit(1);
+  .catch((error) => {
+    console.error('Error durante el seed:', error);
+    process.exitCode = 1;
   })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+  .finally(() => prisma.$disconnect());

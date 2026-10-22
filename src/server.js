@@ -9,7 +9,7 @@ const PUERTO = process.env.PORT || 3000;
 app.listen(PUERTO, () => {
   console.log('╔═══════════════════════════════════════════════════╗');
   console.log('║  Sistema de Gestión de Parqueaderos               ║');
-  console.log('║  API CRUD migrada a Express (Semana 4)            ║');
+  console.log('║  API REST con Express + Prisma + Supabase         ║');
   console.log(`║  Servidor escuchando en http://localhost:${PUERTO}      ║`);
   console.log('╚═══════════════════════════════════════════════════╝');
   console.log('');
@@ -30,5 +30,10 @@ app.listen(PUERTO, () => {
   console.log('    POST   /api/espacios               → crear');
   console.log('    PUT    /api/espacios/:id           → actualizar');
   console.log('    DELETE /api/espacios/:id           → eliminar (requiere x-api-key)');
+  console.log('  Reservas:');
+  console.log('    GET    /api/reservas              → listar con filtros y paginación');
+  console.log('    GET    /api/reservas/:id           → ver detalle con include/select');
+  console.log('    POST   /api/reservas               → crear con $transaction');
+  console.log('    PATCH  /api/reservas/:id/estado    → cambiar estado de reserva');
   console.log('');
 });
