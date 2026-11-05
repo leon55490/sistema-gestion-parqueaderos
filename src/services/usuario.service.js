@@ -1,12 +1,12 @@
 // src/services/usuario.service.js
-// Capa de negocio: gestión de usuarios y autenticación con Prisma.
-
-import crypto from 'node:crypto';
+// Capa de negocio: gestión de usuarios y autenticación con Prisma, bcrypt y JWT.
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
 import { prisma } from '../db.js';
-import { conflicto, datosInvalidos, noAutorizado } from '../errores.js';
+import { conflicto, datosInvalidos, noAutorizado, noEncontrado } from '../errores.js';
 
-// Mapa de sesiones activas en memoria: token -> usuarioId
-const sesiones = new Map();
+const JWT_SECRET = process.env.JWT_SECRET ?? 'parqueaderos_secreto_desarrollo_2026_cambiar_en_produccion';
+const JWT_EXPIRA = process.env.JWT_EXPIRA ?? '4h';
 
 export const ROLES_VALIDOS = ['cliente', 'administrador'];
 
@@ -28,6 +28,19 @@ function formatearUsuario(usuario) {
   };
 }
 
+function firmarToken(usuario) {
+  return jwt.sign(
+    {
+      sub: Number(usuario.id),
+      rol: usuario.rol,
+      nombre: usuario.nombre,
+      correo: usuario.correo,
+    },
+    JWT_SECRET,
+    { expiresIn: JWT_EXPIRA }
+  );
+}
+
 export async function registrar(datos) {
   if (
     !datos.nombre || datos.nombre.trim() === '' ||
@@ -47,6 +60,8 @@ export async function registrar(datos) {
     throw datosInvalidos('La contraseña debe tener al menos 6 caracteres');
   }
 
+  // En el registro público (/api/auth/registro), el rol es siempre 'cliente' por defecto
+  // (o el rol válido si lo crea un administrador desde /api/usuarios)
   const rol = datos.rol ? datos.rol.trim().toLowerCase() : 'cliente';
   if (!ROLES_VALIDOS.includes(rol)) {
     throw datosInvalidos('El rol debe ser cliente o administrador');
@@ -60,22 +75,24 @@ export async function registrar(datos) {
     throw conflicto('Ya existe un usuario registrado con este correo');
   }
 
+  // Nunca se guarda una contraseña en texto plano: se hashea con bcrypt (factor de costo 10)
+  const passwordHash = await bcrypt.hash(datos.password, 10);
+
   const nuevoUsuario = await prisma.usuarios.create({
     data: {
       nombre: datos.nombre.trim(),
       correo: correoLimpio,
-      password: datos.password,
+      password: passwordHash,
       rol,
     },
     select: camposPublicos,
   });
 
-  // Generar token para inicio de sesión inmediato al registrarse
-  const token = crypto.randomUUID();
-  sesiones.set(token, Number(nuevoUsuario.id));
+  const usuarioFormateado = formatearUsuario(nuevoUsuario);
+  const token = firmarToken(usuarioFormateado);
 
   return {
-    usuario: formatearUsuario(nuevoUsuario),
+    usuario: usuarioFormateado,
     token,
   };
 }
@@ -90,32 +107,47 @@ export async function login({ correo, password }) {
     where: { correo: correoLimpio },
   });
 
-  if (!usuario || usuario.password !== password) {
-    throw noAutorizado('Correo o contraseña incorrectos');
+  // Mismo mensaje si el correo no existe o la contraseña falla (no dar pistas a un atacante)
+  if (!usuario) {
+    throw noAutorizado('Credenciales inválidas');
   }
 
-  const token = crypto.randomUUID();
-  sesiones.set(token, Number(usuario.id));
+  // Verificación con bcrypt.compare (con soporte transparente si aún hubiera una fila previa sin hashear)
+  const esHashBcrypt = typeof usuario.password === 'string' && usuario.password.startsWith('$2');
+  const coincide = esHashBcrypt
+    ? await bcrypt.compare(password, usuario.password)
+    : usuario.password === password;
+
+  if (!coincide) {
+    throw noAutorizado('Credenciales inválidas');
+  }
+
+  const usuarioFormateado = formatearUsuario(usuario);
+  const token = firmarToken(usuarioFormateado);
 
   return {
-    usuario: formatearUsuario(usuario),
+    usuario: usuarioFormateado,
     token,
   };
 }
 
-export function logout(token) {
-  if (!token) return false;
-  return sesiones.delete(token);
+export function logout() {
+  // Con JWT stateless la sesión se cierra descartando el token en el cliente
+  return true;
 }
 
 export async function obtenerPorToken(token) {
-  if (!token || !sesiones.has(token)) return null;
-  const usuarioId = sesiones.get(token);
-  const usuario = await prisma.usuarios.findUnique({
-    where: { id: BigInt(usuarioId) },
-    select: camposPublicos,
-  });
-  return formatearUsuario(usuario);
+  if (!token) return null;
+  try {
+    const payload = jwt.verify(token, JWT_SECRET);
+    const usuario = await prisma.usuarios.findUnique({
+      where: { id: BigInt(payload.sub) },
+      select: camposPublicos,
+    });
+    return formatearUsuario(usuario);
+  } catch {
+    return null;
+  }
 }
 
 export async function obtenerTodos() {
@@ -131,5 +163,11 @@ export async function obtenerPorId(id) {
     where: { id: BigInt(id) },
     select: camposPublicos,
   });
+  if (!usuario) throw noEncontrado('Usuario no encontrado');
   return formatearUsuario(usuario);
+}
+
+export async function crearUsuario({ nombre, correo, password, rol = 'cliente' }) {
+  const resultado = await registrar({ nombre, correo, password, rol });
+  return resultado.usuario;
 }

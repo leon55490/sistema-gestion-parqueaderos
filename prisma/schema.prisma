@@ -7,95 +7,114 @@ datasource db {
   provider = "postgresql"
 }
 
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
-model entrada_salida {
-  id            BigInt    @id @default(autoincrement())
-  created_at    DateTime  @default(now()) @db.Timestamptz(6)
-  reserva_id    BigInt?
-  fecha_entrada DateTime? @db.Timestamptz(6)
-  fecha_salida  DateTime? @db.Timestamptz(6)
-  costo_total   Decimal?  @db.Decimal
-  reservas      reservas? @relation(fields: [reserva_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
-model espacios {
-  id              BigInt            @id @default(autoincrement())
-  created_at      DateTime          @default(now()) @db.Timestamptz(6)
-  numero          String?           @unique
-  tipo            tipo_vehiculo?
-  estado          String?
-  ubicacion       String?
-  reserva_espacio reserva_espacio[]
-}
-
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
-model reserva_espacio {
-  id              BigInt    @id @default(autoincrement())
-  created_at      DateTime  @default(now()) @db.Timestamptz(6)
-  reserva_id      BigInt?
-  espacio_id      BigInt?
-  tarifa_id       BigInt?
-  precio_aplicado Decimal?  @db.Decimal
-  fecha_reserva   DateTime? @db.Timestamptz(6)
-  espacios        espacios? @relation(fields: [espacio_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  reservas        reservas? @relation(fields: [reserva_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  tarifas         tarifas?  @relation(fields: [tarifa_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
-model reservas {
-  id              BigInt            @id @default(autoincrement())
-  created_at      DateTime          @default(now()) @db.Timestamptz(6)
-  usuario_id      BigInt?
-  vehiculo_id     BigInt?
-  fecha_inicio    DateTime?         @db.Timestamptz(6)
-  fecha_fin       DateTime?         @db.Timestamptz(6)
-  estado          String?
-  entrada_salida  entrada_salida[]
-  reserva_espacio reserva_espacio[]
-  usuarios        usuarios?         @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  vehiculos       vehiculos?        @relation(fields: [vehiculo_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
-model tarifas {
-  id              BigInt            @id @default(autoincrement())
-  created_at      DateTime          @default(now()) @db.Timestamptz(6)
-  tipo_vehiculo   tipo_vehiculo?    @unique
-  precio_hora     Decimal?          @db.Decimal
-  precio_dia      Decimal?          @db.Decimal
-  fecha_inicio    DateTime?         @db.Timestamptz(6)
-  fecha_fin       DateTime?         @db.Timestamptz(6)
-  reserva_espacio reserva_espacio[]
-}
-
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
-model usuarios {
-  id         BigInt     @id @default(autoincrement())
-  created_at DateTime   @default(now()) @db.Timestamptz(6)
-  nombre     String?
-  correo     String?    @unique
-  rol        String?
-  password   String?
-  reservas   reservas[]
-}
-
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
-model vehiculos {
-  id         BigInt        @id @default(autoincrement())
-  created_at DateTime      @default(now()) @db.Timestamptz(6)
-  placa      String?       @unique
-  marca      String?
-  modelo     String?
-  color      String?
-  tipo       tipo_vehiculo
-  reservas   reservas[]
-}
-
 enum tipo_vehiculo {
   carro
   moto
   vicicleta
   bicicleta
+}
+
+enum rol_usuario {
+  cliente
+  administrador
+}
+
+enum estado_espacio {
+  libre
+  ocupado
+  reservado
+  mantenimiento
+}
+
+enum estado_reserva {
+  activa
+  en_curso
+  completada
+  cancelada
+}
+
+/// Registro de entradas y salidas físicas en el parqueadero
+model entrada_salida {
+  id            BigInt   @id @default(autoincrement())
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  reserva_id    BigInt
+  fecha_entrada DateTime @default(now()) @db.Timestamptz(6)
+  fecha_salida  DateTime? @db.Timestamptz(6)
+  costo_total   Int?
+  reservas      reservas @relation(fields: [reserva_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// Espacios físicos del parqueadero
+model espacios {
+  id              BigInt            @id @default(autoincrement())
+  created_at      DateTime          @default(now()) @db.Timestamptz(6)
+  numero          String            @unique
+  tipo            tipo_vehiculo
+  estado          estado_espacio    @default(libre)
+  ubicacion       String
+  reserva_espacio reserva_espacio[]
+}
+
+/// Tabla intermedia N-M entre reservas, espacios y tarifas (congela el precio en pesos enteros)
+model reserva_espacio {
+  id              BigInt   @id @default(autoincrement())
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  reserva_id      BigInt
+  espacio_id      BigInt
+  tarifa_id       BigInt?
+  precio_aplicado Int
+  fecha_reserva   DateTime @default(now()) @db.Timestamptz(6)
+  espacios        espacios @relation(fields: [espacio_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reservas        reservas @relation(fields: [reserva_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tarifas         tarifas? @relation(fields: [tarifa_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// Reservas realizadas por los usuarios
+model reservas {
+  id              BigInt            @id @default(autoincrement())
+  created_at      DateTime          @default(now()) @db.Timestamptz(6)
+  usuario_id      BigInt
+  vehiculo_id     BigInt?
+  fecha_inicio    DateTime          @default(now()) @db.Timestamptz(6)
+  fecha_fin       DateTime?         @db.Timestamptz(6)
+  estado          estado_reserva    @default(activa)
+  entrada_salida  entrada_salida[]
+  reserva_espacio reserva_espacio[]
+  usuarios        usuarios          @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  vehiculos       vehiculos?        @relation(fields: [vehiculo_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// Tarifas vigentes por tipo de vehículo (en pesos enteros, nunca flotantes ni Decimal)
+model tarifas {
+  id              BigInt            @id @default(autoincrement())
+  created_at      DateTime          @default(now()) @db.Timestamptz(6)
+  tipo_vehiculo   tipo_vehiculo     @unique
+  precio_hora     Int
+  precio_dia      Int
+  fecha_inicio    DateTime          @default(now()) @db.Timestamptz(6)
+  fecha_fin       DateTime?         @db.Timestamptz(6)
+  reserva_espacio reserva_espacio[]
+}
+
+/// Usuarios del sistema (clientes y administradores)
+model usuarios {
+  id         BigInt      @id @default(autoincrement())
+  created_at DateTime    @default(now()) @db.Timestamptz(6)
+  nombre     String
+  correo     String      @unique
+  rol        rol_usuario @default(cliente)
+  password   String
+  reservas   reservas[]
+}
+
+/// Vehículos registrados
+model vehiculos {
+  id         BigInt        @id @default(autoincrement())
+  created_at DateTime      @default(now()) @db.Timestamptz(6)
+  placa      String        @unique
+  marca      String?
+  modelo     String?
+  color      String?
+  tipo       tipo_vehiculo
+  reservas   reservas[]
 }

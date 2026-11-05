@@ -33,18 +33,27 @@ function formatearReserva(reserva) {
   };
 }
 
-export async function obtenerReserva(id) {
+export async function obtenerReserva(id, usuario) {
   const reserva = await prisma.reservas.findUnique({
     where: { id: BigInt(id) },
     include: conDetalle,
   });
   if (!reserva) throw noEncontrado('Reserva no encontrada');
+
+  // Autorización de recurso: un cliente solo puede ver sus propias reservas.
+  // Si intenta ver la de otro usuario, respondemos 404 para no revelar que ese ID existe.
+  if (usuario && usuario.rol !== 'administrador' && Number(reserva.usuario_id) !== Number(usuario.id)) {
+    throw noEncontrado('Reserva no encontrada');
+  }
+
   return formatearReserva(reserva);
 }
 
 // GET /api/reservas?estado=activa&pagina=1&porPagina=10&desde=2026-10-01
-export async function listarReservas({ estado, pagina = 1, porPagina = 10, desde } = {}) {
+// También usado por GET /api/reservas/mias pasando usuarioId = req.usuario.id
+export async function listarReservas({ usuarioId, estado, pagina = 1, porPagina = 10, desde } = {}) {
   const where = {
+    usuario_id: usuarioId ? BigInt(usuarioId) : undefined,
     estado: estado || undefined, // undefined = "sin filtro"
     created_at: desde ? { gte: new Date(desde) } : undefined,
   };

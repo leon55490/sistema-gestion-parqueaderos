@@ -22,10 +22,10 @@ El proyecto cuenta con una API REST desarrollada en Node.js (ES Modules) utiliza
 | --- | --- | --- |
 | **Base de Datos y Esquema Prisma** | ✅ Implementado | 7 modelos en `prisma/schema.prisma`, migración SQL documentada en `prisma/migrations/` y restricciones `@unique` en Supabase. |
 | **Seed Idempotente (`upsert`)** | ✅ Implementado | `prisma/seed.js` carga usuarios, espacios, tarifas y vehículos usando `upsert` (`ON CONFLICT DO UPDATE`), ejecutable múltiples veces sin duplicar datos. |
-| **Autenticación (`/api/auth`)** | ✅ Implementado | Registro, login, perfil y logout contra PostgreSQL con tokens `Bearer` y middlewares de sesión/roles. |
-| **Usuarios (`/api/usuarios`)** | ✅ Implementado | Listado general (solo `administrador`) y consulta por ID usando `select` explícito para nunca exponer `password`. |
-| **Espacios (`/api/espacios`)** | ✅ Implementado | CRUD completo con filtros (`estado`, `tipo`), validaciones de negocio y protección por `x-api-key`. |
-| **Reservas Transaccionales (`/api/reservas`)** | ✅ Implementado | Creación con `prisma.$transaction`, bloqueo atómico de espacios (`updateMany`), lectura con `include`/`select` (sin N+1), filtros y paginación con `Promise.all`. |
+| **Autenticación JWT y Bcrypt (`/api/auth`)** | ✅ Implementado | Registro y login con contraseñas hasheadas con `bcrypt`, tokens firmados con `jsonwebtoken` (`JWT_SECRET`, `JWT_EXPIRA`) y middlewares `autenticar` y `permitirRoles`. |
+| **Usuarios (`/api/usuarios`)** | ✅ Implementado | Listado general y creación de usuarios (solo `administrador`) y consulta por ID (`Dueño o administrador`) usando `select` explícito para nunca exponer `password`. |
+| **Espacios (`/api/espacios`)** | ✅ Implementado | Lectura pública con filtros (`estado`, `tipo`); creación, edición y eliminación protegidas con `autenticar` + `permitirRoles('administrador')`. |
+| **Reservas Transaccionales (`/api/reservas`)** | ✅ Implementado | Creación con `prisma.$transaction`, bloqueo atómico de espacios (`updateMany`), identidad derivada de `req.usuario.id` (nunca del body), `/api/reservas/mias` y paginación con `Promise.all`. |
 | **Pruebas de Rollback y Concurrencia** | ✅ Implementado | Scripts en `experimentos/rollback-reserva.mjs` y `experimentos/carrera-reservas.mjs`. |
 | **CRUD independiente de Vehículos, Tarifas y Entradas/Salidas** | 🔜 En esquema BD | Tablas y relaciones ya creadas en Supabase y cargadas en el seed; pendientes de exponer sus propios endpoints CRUD dedicados. |
 
@@ -99,7 +99,7 @@ El archivo [`prisma/seed.js`](prisma/seed.js) puebla la base de datos con los da
 | `cliente`       | María Gómez               | `maria@cliente.com`     | `cliente123` |
 
 > [!NOTE]
-> Las **sesiones (tokens)** se almacenan en memoria (`Map` en `src/services/usuario.service.js`): al reiniciar el servidor es necesario volver a iniciar sesión en `/api/auth/login`.
+> Las contraseñas se almacenan hasheadas con **`bcrypt` (factor de costo 10)** y las sesiones utilizan **JSON Web Tokens (`JWT`)** firmados con `JWT_SECRET` y expiración `JWT_EXPIRA` (`4h` por defecto), llevando en su payload `{ sub: usuario.id, rol: usuario.rol }`.
 
 #### Espacios Iniciales
 
@@ -218,11 +218,13 @@ En [`src/services/reserva.service.js`](src/services/reserva.service.js), el endp
 | Herramienta | Versión | Uso |
 | --- | --- | --- |
 | Express | `^5.2.1` | Servidor HTTP y enrutamiento |
-| Prisma (`prisma` / `@prisma/client`) | `^7.10.1` | ORM y cliente de base de datos tipado |
-| `@prisma/adapter-pg` | `^7.10.1` | Adaptador de conexión PostgreSQL para Prisma 7 |
+| Prisma (`prisma` / `@prisma/client`) | `7.10.1` | ORM y cliente de base de datos tipado |
+| `@prisma/adapter-pg` | `7.10.1` | Adaptador de conexión PostgreSQL para Prisma 7 |
 | PostgreSQL (Supabase) | Cloud | Base de datos relacional |
+| bcrypt | `^6.0.0` | Hashing seguro de contraseñas con sal (`bcrypt.hash` / `bcrypt.compare`) |
+| jsonwebtoken | `^9.0.3` | Firma y verificación de tokens JWT (`jwt.sign` / `jwt.verify`) |
 | express-validator | `^7.3.2` | Validación de datos de entrada (`body`, `param`, `query`) |
-| dotenv | `^18.0.8` | Carga de variables de entorno (`.env`) |
+| dotenv | `18.0.8` | Carga de variables de entorno (`.env`) |
 | morgan | `^1.12.1` | Registro (logger) de peticiones HTTP |
 | nodemon | `^3.1.14` | Recarga automática del servidor en desarrollo |
 
@@ -259,12 +261,47 @@ sistema-gestion-parqueaderos/
 - **express-validator**: Middleware central en `src/middlewares/validar.js` para recolectar errores y responder `400 Bad Request` con detalle por campo.
 - **Manejo de Errores Centralizado**: Middleware (`src/middlewares/errores.js`) que traduce instancias de `ErrorHttp` (`src/errores.js`) a respuestas JSON limpias.
 - **Modo Mantenimiento**: Middleware global (`src/middlewares/mantenimiento.js`) que bloquea la API con `503` si `MANTENIMIENTO=true`.
-- **API Key**: Middleware (`src/middlewares/apiKey.js`) que exige el header `x-api-key: secreta123` para eliminar espacios.
-- **Autenticación y Roles**: Middlewares (`src/middlewares/auth.js`) con `autenticarUsuario` y `requiereRol(...roles)`.
+- **Autenticación y Autorización por Roles (`JWT`)**: Middlewares en `src/middlewares/auth.js`:
+  - `autenticar`: Verifica la firma y vigencia del token `Bearer <jwt>` con `jwt.verify(token, process.env.JWT_SECRET)` e inyecta `req.usuario = { id: payload.sub, rol: payload.rol }`. Responde `401` si falta o es inválido/expirado.
+  - `permitirRoles(...roles)`: Verifica que `req.usuario.rol` esté dentro de los roles permitidos (`cliente`, `administrador`). Responde `403` si el usuario está autenticado pero no tiene permiso.
 
 ---
 
-## 📡 Endpoints de la API
+## 🔐 Política de Acceso (Endpoint × Rol) y Regla de Oro de Identidad
+
+### Regla de Oro ("Mis Cosas")
+
+> **La identidad nunca se acepta del cliente; se deriva del token JWT verificado (`req.usuario.id`).**
+> - En `POST /api/reservas`, el cliente **no envía `usuarioId`** en el body (y si lo envía, se ignora): el controlador toma siempre `usuarioId: req.usuario.id`.
+> - En `GET /api/reservas/mias`, la consulta filtra exclusivamente por `where: { usuario_id: BigInt(req.usuario.id) }`.
+> - En `GET /api/reservas/:id`, si quien consulta tiene rol `cliente` y la reserva pertenece a otro usuario (`reserva.usuario_id !== req.usuario.id`), el servicio lanza `404 No Encontrado` para no filtrar la existencia de reservas ajenas.
+
+### Tabla de Política de Acceso (Endpoint × Rol)
+
+| Método y Ruta | `Público` (sin token) | `cliente` (token) | `administrador` (token) | Regla / Observación |
+| --- | :---: | :---: | :---: | --- |
+| `GET /` | ✅ | ✅ | ✅ | Estado general de la API |
+| `POST /api/auth/registro` | ✅ | ✅ | ✅ | Crea cuenta con hash `bcrypt` y rol fijo `cliente` |
+| `POST /api/auth/login` | ✅ | ✅ | ✅ | Verifica con `bcrypt.compare` y emite JWT firmado (`4h`) |
+| `GET /api/auth/perfil` | ❌ (`401`) | ✅ | ✅ | Devuelve el perfil de `req.usuario.id` |
+| `POST /api/auth/logout` | ❌ (`401`) | ✅ | ✅ | Cierre de sesión del usuario autenticado |
+| `GET /api/espacios` | ✅ | ✅ | ✅ | Catálogo público de espacios (filtros `estado`, `tipo`) |
+| `GET /api/espacios/:id` | ✅ | ✅ | ✅ | Detalle público de un espacio |
+| `POST /api/espacios` | ❌ (`401`) | ❌ (`403`) | ✅ | Solo `administrador` puede crear espacios |
+| `PUT /api/espacios/:id` | ❌ (`401`) | ❌ (`403`) | ✅ | Solo `administrador` puede modificar espacios |
+| `DELETE /api/espacios/:id` | ❌ (`401`) | ❌ (`403`) | ✅ | Solo `administrador` puede eliminar espacios libres |
+| `POST /api/reservas` | ❌ (`401`) | ✅ | ✅ | Asigna `usuarioId = req.usuario.id` desde el JWT (`$transaction`) |
+| `GET /api/reservas/mias` | ❌ (`401`) | ✅ | ✅ | Filtra siempre por `req.usuario.id` (mis reservas) |
+| `GET /api/reservas/:id` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todas)* | Si no es dueño ni `administrador`, responde `404` |
+| `GET /api/reservas` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado global paginado de todas las reservas |
+| `PATCH /api/reservas/:id/estado` | ❌ (`401`) | ❌ (`403`) | ✅ | Cambiar estado (`en_curso`, `completada`, `cancelada`) |
+| `GET /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Listar todos los usuarios (sin `password`) |
+| `GET /api/usuarios/:id` | ❌ (`401`) | ✅ *(solo sí mismo)* | ✅ *(todos)* | Si un `cliente` pide otro `:id`, responde `403` |
+| `POST /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Crear usuarios (incluyendo rol `administrador`) |
+
+---
+
+## 📡 Detalle de Endpoints de la API
 
 ### General
 
@@ -274,40 +311,40 @@ sistema-gestion-parqueaderos/
 
 ### Autenticación (`/api/auth`)
 
-| Método | Endpoint             | Descripción                                               | Acceso         |
-| ------ | -------------------- | --------------------------------------------------------- | -------------- |
-| `POST` | `/api/auth/registro` | Registrar un nuevo usuario (rol por defecto: `cliente`)   | Público        |
-| `POST` | `/api/auth/login`    | Iniciar sesión (retorna token Bearer y datos del usuario) | Público        |
-| `GET`  | `/api/auth/perfil`   | Consultar perfil del usuario autenticado                  | Requiere Token |
-| `POST` | `/api/auth/logout`   | Cerrar sesión e invalidar token                           | Requiere Token |
+| Método | Endpoint             | Descripción                                               | Acceso                                 |
+| ------ | -------------------- | --------------------------------------------------------- | -------------------------------------- |
+| `POST` | `/api/auth/registro` | Registrar un nuevo usuario (rol asignado: `cliente`)      | Público                                |
+| `POST` | `/api/auth/login`    | Iniciar sesión (retorna JWT `Bearer` y datos del usuario) | Público                                |
+| `GET`  | `/api/auth/perfil`   | Consultar perfil del usuario autenticado (`req.usuario`)  | `autenticar` (`cliente` o `administrador`) |
+| `POST` | `/api/auth/logout`   | Cerrar sesión                                             | `autenticar` (`cliente` o `administrador`) |
 
 ### Usuarios (`/api/usuarios`)
 
-| Método | Endpoint            | Descripción               | Acceso                             |
-| ------ | ------------------- | ------------------------- | ---------------------------------- |
-| `GET`  | `/api/usuarios`     | Listar todos los usuarios | Solo `administrador`               |
-| `GET`  | `/api/usuarios/:id` | Ver usuario por ID        | `administrador` o el mismo usuario |
+| Método | Endpoint            | Descripción                                      | Acceso                                        |
+| ------ | ------------------- | ------------------------------------------------ | --------------------------------------------- |
+| `GET`  | `/api/usuarios`     | Listar todos los usuarios (con `select` público) | `autenticar` + `permitirRoles('administrador')` |
+| `GET`  | `/api/usuarios/:id` | Ver usuario por ID                               | `autenticar` (Dueño del perfil o `administrador`) |
+| `POST` | `/api/usuarios`     | Crear usuario con rol `cliente` o `administrador`| `autenticar` + `permitirRoles('administrador')` |
 
 ### Espacios (`/api/espacios`)
 
-| Método   | Endpoint                     | Descripción                                                    |
-| -------- | ---------------------------- | -------------------------------------------------------------- |
-| `GET`    | `/api/espacios`              | Listar todos los espacios                                      |
-| `GET`    | `/api/espacios?estado=libre` | Filtrar espacios por estado (`libre`, `ocupado`, `reservado`, `mantenimiento`) |
-| `GET`    | `/api/espacios?tipo=moto`    | Filtrar espacios por tipo (`carro`, `moto`, `bicicleta`)       |
-| `GET`    | `/api/espacios/:id`          | Ver detalles de un espacio específico                          |
-| `POST`   | `/api/espacios`              | Crear un nuevo espacio (valida unicidad de `numero`)           |
-| `PUT`    | `/api/espacios/:id`          | Actualizar un espacio (impide cambiar `tipo` si está `ocupado`)|
-| `DELETE` | `/api/espacios/:id`          | Eliminar un espacio (Requiere Header: `x-api-key: secreta123`; no permite eliminar si está `ocupado` o `reservado`) |
+| Método   | Endpoint                     | Descripción                                                    | Acceso                                        |
+| -------- | ---------------------------- | -------------------------------------------------------------- | --------------------------------------------- |
+| `GET`    | `/api/espacios`              | Listar todos los espacios (filtros `estado`, `tipo`)           | Público                                       |
+| `GET`    | `/api/espacios/:id`          | Ver detalles de un espacio específico                          | Público                                       |
+| `POST`   | `/api/espacios`              | Crear un nuevo espacio (valida unicidad de `numero`)           | `autenticar` + `permitirRoles('administrador')` |
+| `PUT`    | `/api/espacios/:id`          | Actualizar un espacio (impide cambiar `tipo` si está `ocupado`)| `autenticar` + `permitirRoles('administrador')` |
+| `DELETE` | `/api/espacios/:id`          | Eliminar un espacio libre                                      | `autenticar` + `permitirRoles('administrador')` |
 
 ### Reservas (`/api/reservas`)
 
-| Método   | Endpoint                     | Descripción                                                    |
-| -------- | ---------------------------- | -------------------------------------------------------------- |
-| `GET`    | `/api/reservas`              | Listar reservas con paginación (`pagina`, `porPagina`), filtros (`estado`, `desde`) e `include`/`select` |
-| `GET`    | `/api/reservas/:id`          | Obtener detalle de una reserva con usuario (sin `password`), vehículo, espacios y tarifas |
-| `POST`   | `/api/reservas`              | Crear reserva con `$transaction` (marca espacios como `reservado` y congela `precio_aplicado`) |
-| `PATCH`  | `/api/reservas/:id/estado`   | Cambiar estado (`en_curso`, `completada`, `cancelada`; libera espacios al finalizar/cancelar) |
+| Método   | Endpoint                     | Descripción                                                    | Acceso                                        |
+| -------- | ---------------------------- | -------------------------------------------------------------- | --------------------------------------------- |
+| `POST`   | `/api/reservas`              | Crear reserva con `$transaction` para `req.usuario.id`         | `autenticar` (`cliente` o `administrador`)    |
+| `GET`    | `/api/reservas/mias`         | Listar mis reservas filtrando por `req.usuario.id`             | `autenticar` (`cliente` o `administrador`)    |
+| `GET`    | `/api/reservas/:id`          | Obtener detalle de una reserva (verifica propiedad)            | `autenticar` (Dueño de la reserva o `administrador`) |
+| `GET`    | `/api/reservas`              | Listar todas las reservas con paginación y filtros             | `autenticar` + `permitirRoles('administrador')` |
+| `PATCH`  | `/api/reservas/:id/estado`   | Cambiar estado (`en_curso`, `completada`, `cancelada`)         | `autenticar` + `permitirRoles('administrador')` |
 
 ---
 
@@ -348,6 +385,8 @@ sistema-gestion-parqueaderos/
 | Variable        | Obligatoria | Descripción                                               |
 | --------------- | ----------- | --------------------------------------------------------- |
 | `DATABASE_URL`  | Sí          | Cadena de conexión a PostgreSQL (Supabase)                |
+| `JWT_SECRET`    | Sí          | Clave secreta para firmar y verificar los tokens JWT      |
+| `JWT_EXPIRA`    | No          | Tiempo de expiración del token JWT (por defecto `4h`)     |
 | `PORT`          | No          | Puerto del servidor (por defecto `3000` o `3600` en `.env`)|
 | `MANTENIMIENTO` | No          | Si vale `true`, la API responde `503` a todas las rutas   |
 

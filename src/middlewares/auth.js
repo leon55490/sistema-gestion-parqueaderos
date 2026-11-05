@@ -1,45 +1,61 @@
 // src/middlewares/auth.js
-// Middlewares para verificar autenticación y control de acceso basado en roles.
+// Middlewares para verificar autenticación (JWT) y control de acceso basado en roles.
+import jwt from 'jsonwebtoken';
 
-import * as usuarioService from '../services/usuario.service.js';
+const JWT_SECRET = process.env.JWT_SECRET ?? 'parqueaderos_secreto_desarrollo_2026_cambiar_en_produccion';
 
-export async function autenticarUsuario(req, res, next) {
+// Autenticación: ¿quién eres? Verifica el token JWT del header Authorization
+export function autenticar(req, res, next) {
+  const headerAuth = req.headers.authorization;
+
+  if (!headerAuth) {
+    return res.status(401).json({
+      error: 'Token de autenticación no proporcionado. Incluye el header: Authorization: Bearer <token>',
+    });
+  }
+
+  // Permite tanto "Bearer <token>" como "<token>" directo
+  const token = headerAuth.startsWith('Bearer ') ? headerAuth.slice(7).trim() : headerAuth.trim();
+
+  if (!token) {
+    return res.status(401).json({ error: 'Token requerido' });
+  }
+
   try {
-    const headerAuth = req.headers.authorization;
-
-    if (!headerAuth) {
-      return res.status(401).json({ error: 'Token de autenticación no proporcionado. Incluye el header: Authorization: Bearer <token>' });
-    }
-
-    // Permite tanto "Bearer <token>" como "<token>" directo
-    const token = headerAuth.startsWith('Bearer ') ? headerAuth.slice(7).trim() : headerAuth.trim();
-
-    const usuario = await usuarioService.obtenerPorToken(token);
-    if (!usuario) {
-      return res.status(401).json({ error: 'Token inválido o sesión expirada' });
-    }
-
-    // Inyectamos el usuario autenticado en la petición
-    req.usuario = usuario;
+    const payload = jwt.verify(token, JWT_SECRET);
+    // Dejamos la identidad verificada disponible para controllers y middlewares siguientes
+    req.usuario = {
+      id: Number(payload.sub),
+      rol: payload.rol,
+      nombre: payload.nombre,
+      correo: payload.correo,
+    };
     req.token = token;
     next();
-  } catch (error) {
-    next(error);
+  } catch {
+    // Firma inválida o token expirado
+    return res.status(401).json({ error: 'Token inválido o expirado' });
   }
 }
 
-export function requiereRol(...rolesPermitidos) {
+// Autorización: ¿tienes permiso? Se usa DESPUÉS de autenticar
+export function permitirRoles(...rolesPermitidos) {
   return (req, res, next) => {
     if (!req.usuario) {
       return res.status(401).json({ error: 'Usuario no autenticado' });
     }
 
     if (!rolesPermitidos.includes(req.usuario.rol)) {
+      // 403: sé quién eres, pero no tienes permisos para esta operación
       return res.status(403).json({
-        error: `Acceso denegado: se requiere uno de los roles [${rolesPermitidos.join(', ')}]`
+        error: `Acceso denegado: se requiere uno de los roles [${rolesPermitidos.join(', ')}]`,
       });
     }
 
     next();
   };
 }
+
+// Alias de compatibilidad para rutas existentes
+export const autenticarUsuario = autenticar;
+export const requiereRol = permitirRoles;

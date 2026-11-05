@@ -6,18 +6,38 @@ const puerto = process.argv[3] ?? '3600';
 const API = `http://localhost:${puerto}/api`;
 const json = { 'Content-Type': 'application/json' };
 
-// 1. Dejar el espacio en estado 'libre' antes de la prueba
+// 0. Autenticarse como administrador (para liberar el espacio) y como cliente Carlos (para crear las reservas)
+const loginAdmin = await (
+  await fetch(`${API}/auth/login`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ correo: 'admin@parqueadero.com', password: 'admin123' }),
+  })
+).json();
+
+const loginCliente = await (
+  await fetch(`${API}/auth/login`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ correo: 'carlos@cliente.com', password: 'cliente123' }),
+  })
+).json();
+
+const headersAdmin = { ...json, Authorization: `Bearer ${loginAdmin.token}` };
+const headersCliente = { ...json, Authorization: `Bearer ${loginCliente.token}` };
+
+// 1. Dejar el espacio en estado 'libre' antes de la prueba (requiere rol administrador)
 const actual = await (await fetch(`${API}/espacios/${id}`)).json();
 if (actual.error) throw new Error(`El espacio ${id} no existe: corre npx prisma db seed primero`);
 await fetch(`${API}/espacios/${id}`, {
   method: 'PUT',
-  headers: json,
+  headers: headersAdmin,
   body: JSON.stringify({ estado: 'libre' }),
 });
 
-// 2. Disparar 20 reservas simultáneas sobre el mismo espacio, a nombre de Carlos (id 2 en el seed)
+// 2. Disparar 20 reservas simultáneas sobre el mismo espacio, autenticadas con el JWT de Carlos
+// (el usuarioId sale de req.usuario.id en el servidor, nunca del body)
 const reserva = {
-  usuarioId: 2,
   vehiculoId: 1,
   items: [{ espacioId: Number(id), horas: 2 }],
 };
@@ -26,7 +46,7 @@ const codigos = await Promise.all(
   Array.from({ length: 20 }, () =>
     fetch(`${API}/reservas`, {
       method: 'POST',
-      headers: json,
+      headers: headersCliente,
       body: JSON.stringify(reserva),
     }).then((r) => r.status)
   )

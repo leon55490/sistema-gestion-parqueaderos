@@ -1,33 +1,54 @@
-// src/routes/reserva.routes.js — validación de formato en la frontera (mismo patrón de CampusEats)
+// src/routes/reserva.routes.js — validación de formato en la frontera + autenticación y autorización por roles
 import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import * as controlador from '../controllers/reserva.controller.js';
+import { autenticar, permitirRoles } from '../middlewares/auth.js';
 import { validar } from '../middlewares/validar.js';
 
 const router = Router();
 
 const ESTADOS = ['activa', 'en_curso', 'completada', 'cancelada'];
 
-router.get(
-  '/',
+const reglasFiltroReservas = [
   query('estado').optional().isIn(ESTADOS).withMessage(`estado debe ser uno de: ${ESTADOS.join(', ')}`),
   query('pagina').optional().isInt({ min: 1 }).withMessage('pagina debe ser ≥ 1'),
   query('porPagina').optional().isInt({ min: 1, max: 50 }).withMessage('porPagina va de 1 a 50'),
   query('desde').optional().isISO8601().withMessage('desde debe ser una fecha AAAA-MM-DD'),
+];
+
+// Listar TODAS las reservas del parqueadero: solo administrador
+router.get(
+  '/',
+  autenticar,
+  permitirRoles('administrador'),
+  reglasFiltroReservas,
   validar,
   controlador.listar
 );
 
+// Listar MIS propias reservas: cualquier usuario autenticado (va ANTES de /:id)
+// Regla de oro: filtra siempre por req.usuario.id del token, nunca por un id enviado por el cliente
+router.get(
+  '/mias',
+  autenticar,
+  reglasFiltroReservas,
+  validar,
+  controlador.listarMias
+);
+
+// Ver detalle de una reserva: dueño de la reserva o administrador (se verifica en el service)
 router.get(
   '/:id',
+  autenticar,
   param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
   validar,
   controlador.obtener
 );
 
+// Crear reserva: usuario autenticado (el usuarioId sale de req.usuario.id del JWT)
 router.post(
   '/',
-  body('usuarioId').isInt({ min: 1 }).withMessage('usuarioId debe ser un entero positivo').toInt(),
+  autenticar,
   body('vehiculoId').optional().isInt({ min: 1 }).withMessage('vehiculoId debe ser un entero positivo').toInt(),
   body('fechaInicio').optional().isISO8601().withMessage('fechaInicio debe ser una fecha ISO8601 válida'),
   body('fechaFin').optional().isISO8601().withMessage('fechaFin debe ser una fecha ISO8601 válida'),
@@ -38,8 +59,11 @@ router.post(
   controlador.crear
 );
 
+// Cambiar estado de una reserva (en_curso, completada, cancelada): solo administrador
 router.patch(
   '/:id/estado',
+  autenticar,
+  permitirRoles('administrador'),
   param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
   body('estado').isIn(ESTADOS.slice(1)).withMessage('estado debe ser en_curso, completada o cancelada'),
   validar,

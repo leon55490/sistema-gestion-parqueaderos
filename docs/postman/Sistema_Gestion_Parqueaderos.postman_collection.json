@@ -1,0 +1,363 @@
+{
+  "info": {
+    "name": "Sistema de Gestión de Parqueaderos — Autenticación JWT, Roles y Transacciones",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login Administrador (guarda JWT en {{token}})",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('token', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"admin@parqueadero.com\",\n  \"password\": \"admin123\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Login Cliente Carlos (guarda JWT en {{token}})",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('token', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"carlos@cliente.com\",\n  \"password\": \"cliente123\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Registrar nuevo usuario (rol cliente)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Laura Martínez\",\n  \"correo\": \"laura@cliente.com\",\n  \"password\": \"clave123\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/registro"
+          }
+        },
+        {
+          "name": "Ver mi perfil (GET /api/auth/perfil)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/auth/perfil"
+          }
+        },
+        {
+          "name": "Error 401 - Credenciales inválidas",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"carlos@cliente.com\",\n  \"password\": \"clave_incorrecta\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Espacios",
+      "item": [
+        {
+          "name": "Listar todos los espacios (Público)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/espacios"
+          }
+        },
+        {
+          "name": "Filtrar espacios libres de carro (Público)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/espacios?estado=libre&tipo=carro"
+          }
+        },
+        {
+          "name": "Ver espacio por ID (Público)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/espacios/1"
+          }
+        },
+        {
+          "name": "Crear espacio (Solo administrador)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero\": \"A-04\",\n  \"tipo\": \"carro\",\n  \"ubicacion\": \"Piso 2 - Norte\",\n  \"estado\": \"libre\"\n}"
+            },
+            "url": "{{base_url}}/api/espacios"
+          }
+        },
+        {
+          "name": "Actualizar espacio (Solo administrador)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"libre\"\n}"
+            },
+            "url": "{{base_url}}/api/espacios/1"
+          }
+        },
+        {
+          "name": "Eliminar espacio (Solo administrador)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/espacios/7"
+          }
+        },
+        {
+          "name": "Error 400 - Validación al crear espacio",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero\": \"\",\n  \"tipo\": \"avion\",\n  \"ubicacion\": \"\"\n}"
+            },
+            "url": "{{base_url}}/api/espacios"
+          }
+        },
+        {
+          "name": "Error 404 - Espacio no encontrado",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/espacios/999"
+          }
+        },
+        {
+          "name": "Error 409 - Número de espacio duplicado",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero\": \"A-01\",\n  \"tipo\": \"carro\",\n  \"ubicacion\": \"Piso 1 - Norte\"\n}"
+            },
+            "url": "{{base_url}}/api/espacios"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reservas",
+      "item": [
+        {
+          "name": "Crear reserva (usuarioId sale de req.usuario.id del JWT)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehiculoId\": 1,\n  \"items\": [\n    { \"espacioId\": 1, \"horas\": 2 }\n  ]\n}"
+            },
+            "url": "{{base_url}}/api/reservas"
+          }
+        },
+        {
+          "name": "Listar MIS reservas (GET /api/reservas/mias - filtra por req.usuario.id)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/reservas/mias?pagina=1&porPagina=5"
+          }
+        },
+        {
+          "name": "Listar TODAS las reservas (Solo administrador)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/reservas?pagina=1&porPagina=5"
+          }
+        },
+        {
+          "name": "Ver detalle de una reserva (Dueño o administrador)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/reservas/1"
+          }
+        },
+        {
+          "name": "Cambiar estado de reserva a completada (Solo administrador)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"completada\"\n}"
+            },
+            "url": "{{base_url}}/api/reservas/1/estado"
+          }
+        },
+        {
+          "name": "Error 400 - Items vacío",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": []\n}"
+            },
+            "url": "{{base_url}}/api/reservas"
+          }
+        },
+        {
+          "name": "Error 404 - Espacio inexistente",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"espacioId\": 999, \"horas\": 1 }]\n}"
+            },
+            "url": "{{base_url}}/api/reservas"
+          }
+        },
+        {
+          "name": "Error 409 - Camino triste y Rollback (espacio A-02 ocupado)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehiculoId\": 1,\n  \"items\": [\n    { \"espacioId\": 4, \"horas\": 2 },\n    { \"espacioId\": 2, \"horas\": 2 }\n  ]\n}"
+            },
+            "url": "{{base_url}}/api/reservas"
+          }
+        },
+        {
+          "name": "Error 409 - Cambiar estado de una reserva ya completada o cancelada",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"cancelada\"\n}"
+            },
+            "url": "{{base_url}}/api/reservas/1/estado"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Usuarios",
+      "item": [
+        {
+          "name": "Listar usuarios (Solo administrador, sin password)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/usuarios"
+          }
+        },
+        {
+          "name": "Ver usuario por ID (Dueño o administrador)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/usuarios/2"
+          }
+        },
+        {
+          "name": "Crear usuario (Solo administrador)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Operador Nocturno\",\n  \"correo\": \"operador@parqueadero.com\",\n  \"password\": \"admin123\",\n  \"rol\": \"administrador\"\n}"
+            },
+            "url": "{{base_url}}/api/usuarios"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 // Datos de arranque del Sistema de Gestión de Parqueaderos.
 // Se puede ejecutar muchas veces sin duplicar información gracias a upsert.
+import bcrypt from 'bcrypt';
 import { prisma } from '../src/db.js';
 
 async function main() {
@@ -11,24 +12,27 @@ async function main() {
   await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "vehiculos_placa_key" ON "vehiculos"("placa")');
   await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "tarifas_tipo_vehiculo_key" ON "tarifas"("tipo_vehiculo")');
 
-  // 1. Usuarios iniciales (upsert por correo @unique)
+  const hashAdmin = await bcrypt.hash('admin123', 10);
+  const hashCliente = await bcrypt.hash('cliente123', 10);
+
+  // 1. Usuarios iniciales (upsert por correo @unique, con contraseña hasheada con bcrypt)
   const usuarios = [
     {
       nombre: 'Administrador Principal',
       correo: 'admin@parqueadero.com',
-      password: 'admin123',
+      password: hashAdmin,
       rol: 'administrador',
     },
     {
       nombre: 'Carlos Pérez',
       correo: 'carlos@cliente.com',
-      password: 'cliente123',
+      password: hashCliente,
       rol: 'cliente',
     },
     {
       nombre: 'María Gómez',
       correo: 'maria@cliente.com',
-      password: 'cliente123',
+      password: hashCliente,
       rol: 'cliente',
     },
   ];
@@ -38,6 +42,7 @@ async function main() {
       where: { correo: u.correo },
       update: {
         nombre: u.nombre,
+        password: u.password,
         rol: u.rol,
       },
       create: u,

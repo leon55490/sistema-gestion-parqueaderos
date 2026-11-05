@@ -3,8 +3,10 @@ import * as servicio from '../services/reserva.service.js';
 
 export async function crear(req, res, next) {
   try {
+    // Regla de oro (Semana 8): la identidad NUNCA se acepta del cliente (req.body.usuarioId);
+    // se deriva siempre del token verificado (req.usuario.id).
     const reserva = await servicio.crearReserva({
-      usuarioId: req.body.usuarioId,
+      usuarioId: req.usuario.id,
       vehiculoId: req.body.vehiculoId,
       fechaInicio: req.body.fechaInicio,
       fechaFin: req.body.fechaFin,
@@ -30,9 +32,25 @@ export async function listar(req, res, next) {
   }
 }
 
+export async function listarMias(req, res, next) {
+  try {
+    // Filtra exclusivamente por req.usuario.id extraído del JWT verificado
+    const resultado = await servicio.listarReservas({
+      usuarioId: req.usuario.id,
+      estado: req.query.estado,
+      pagina: Number(req.query.pagina) || 1,
+      porPagina: Number(req.query.porPagina) || 10,
+      desde: req.query.desde,
+    });
+    res.json(resultado);
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function obtener(req, res, next) {
   try {
-    const reserva = await servicio.obtenerReserva(Number(req.params.id));
+    const reserva = await servicio.obtenerReserva(Number(req.params.id), req.usuario);
     res.json(reserva);
   } catch (error) {
     next(error); // el 404 lo lanza el service
