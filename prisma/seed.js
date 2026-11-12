@@ -37,8 +37,9 @@ async function main() {
     },
   ];
 
+  const usuariosPorCorreo = {};
   for (const u of usuarios) {
-    await prisma.usuarios.upsert({
+    const registro = await prisma.usuarios.upsert({
       where: { correo: u.correo },
       update: {
         nombre: u.nombre,
@@ -47,6 +48,7 @@ async function main() {
       },
       create: u,
     });
+    usuariosPorCorreo[u.correo] = registro;
   }
 
   // 2. Espacios iniciales (upsert por numero @unique)
@@ -104,11 +106,32 @@ async function main() {
     });
   }
 
-  // 4. Vehículos iniciales (upsert por placa @unique)
+  // 4. Vehículos iniciales (upsert por placa @unique, asociados a su propietario)
   const vehiculos = [
-    { placa: 'ABC-123', marca: 'Mazda', modelo: '3', color: 'Rojo', tipo: 'carro' },
-    { placa: 'XYZ-98D', marca: 'Yamaha', modelo: 'FZ', color: 'Negro', tipo: 'moto' },
-    { placa: 'BICI-01', marca: 'GW', modelo: 'Hyena', color: 'Azul', tipo: 'bicicleta' },
+    {
+      placa: 'ABC-123',
+      marca: 'Mazda',
+      modelo: '3',
+      color: 'Rojo',
+      tipo: 'carro',
+      usuario_id: usuariosPorCorreo['carlos@cliente.com'].id,
+    },
+    {
+      placa: 'XYZ-98D',
+      marca: 'Yamaha',
+      modelo: 'FZ',
+      color: 'Negro',
+      tipo: 'moto',
+      usuario_id: usuariosPorCorreo['carlos@cliente.com'].id,
+    },
+    {
+      placa: 'BICI-01',
+      marca: 'GW',
+      modelo: 'Hyena',
+      color: 'Azul',
+      tipo: 'bicicleta',
+      usuario_id: usuariosPorCorreo['maria@cliente.com'].id,
+    },
   ];
 
   for (const v of vehiculos) {
@@ -119,6 +142,7 @@ async function main() {
         modelo: v.modelo,
         color: v.color,
         tipo: v.tipo,
+        usuario_id: v.usuario_id,
       },
       create: v,
     });

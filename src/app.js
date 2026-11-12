@@ -6,6 +6,7 @@ import morgan from 'morgan';
 import espaciosRouter from './routes/espacio.routes.js';
 import authRouter from './routes/auth.routes.js';
 import usuariosRouter from './routes/usuario.routes.js';
+import vehiculosRouter from './routes/vehiculo.routes.js';
 import reservasRouter from './routes/reserva.routes.js';
 import { middlewareMantenimiento } from './middlewares/mantenimiento.js';
 import { manejadorErrores } from './middlewares/errores.js';
@@ -39,6 +40,7 @@ app.use(middlewareMantenimiento);
 app.get('/', (req, res) => res.json({ nombre: 'Sistema de Gestión de Parqueaderos API', version: '2.0 (Express + Prisma)' }));
 app.use('/api/auth', authRouter);
 app.use('/api/usuarios', usuariosRouter);
+app.use('/api/vehiculos', vehiculosRouter);
 app.use('/api/espacios', espaciosRouter);
 app.use('/api/reservas', reservasRouter);
 

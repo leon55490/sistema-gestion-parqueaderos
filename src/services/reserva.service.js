@@ -9,7 +9,7 @@ import { conflicto, noEncontrado } from '../errores.js';
 // reserva_espacio incluye espacios y tarifas en la misma consulta (evita el problema N+1).
 const conDetalle = {
   usuarios: { select: { id: true, nombre: true, correo: true, rol: true } },
-  vehiculos: { select: { id: true, placa: true, marca: true, modelo: true, color: true, tipo: true } },
+  vehiculos: { select: { id: true, usuario_id: true, placa: true, marca: true, modelo: true, color: true, tipo: true } },
   reserva_espacio: {
     include: {
       espacios: { select: { id: true, numero: true, tipo: true, estado: true, ubicacion: true } },
@@ -91,6 +91,13 @@ export async function crearReserva({ usuarioId, vehiculoId, fechaInicio, fechaFi
     if (vehiculoId) {
       const vehiculo = await tx.vehiculos.findUnique({ where: { id: BigInt(vehiculoId) } });
       if (!vehiculo) throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
+      if (
+        usuario.rol !== 'administrador' &&
+        vehiculo.usuario_id &&
+        Number(vehiculo.usuario_id) !== Number(usuarioId)
+      ) {
+        throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
+      }
     }
 
     const itemsParaCrear = [];

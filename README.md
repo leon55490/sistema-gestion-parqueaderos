@@ -25,9 +25,10 @@ El proyecto cuenta con una API REST desarrollada en Node.js (ES Modules) utiliza
 | **Autenticación JWT y Bcrypt (`/api/auth`)** | ✅ Implementado | Registro y login con contraseñas hasheadas con `bcrypt`, tokens firmados con `jsonwebtoken` (`JWT_SECRET`, `JWT_EXPIRA`) y middlewares `autenticar` y `permitirRoles`. |
 | **Usuarios (`/api/usuarios`)** | ✅ Implementado | Listado general y creación de usuarios (solo `administrador`) y consulta por ID (`Dueño o administrador`) usando `select` explícito para nunca exponer `password`. |
 | **Espacios (`/api/espacios`)** | ✅ Implementado | Lectura pública con filtros (`estado`, `tipo`); creación, edición y eliminación protegidas con `autenticar` + `permitirRoles('administrador')`. |
+| **Vehículos (`/api/vehiculos`)** | ✅ Implementado | CRUD completo con relación `usuario_id` (`USUARIO 1:N VEHICULO`), `/api/vehiculos/mios` desde JWT, filtros (`tipo`, `placa`, `usuarioId`), paginación y control de propiedad. |
 | **Reservas Transaccionales (`/api/reservas`)** | ✅ Implementado | Creación con `prisma.$transaction`, bloqueo atómico de espacios (`updateMany`), identidad derivada de `req.usuario.id` (nunca del body), `/api/reservas/mias` y paginación con `Promise.all`. |
 | **Pruebas de Rollback y Concurrencia** | ✅ Implementado | Scripts en `experimentos/rollback-reserva.mjs` y `experimentos/carrera-reservas.mjs`. |
-| **CRUD independiente de Vehículos, Tarifas y Entradas/Salidas** | 🔜 En esquema BD | Tablas y relaciones ya creadas en Supabase y cargadas en el seed; pendientes de exponer sus propios endpoints CRUD dedicados. |
+| **CRUD independiente de Tarifas y Entradas/Salidas** | 🔜 En esquema BD | Tablas y relaciones ya creadas en Supabase y cargadas en el seed; pendientes de exponer sus propios endpoints CRUD dedicados. |
 
 ---
 
@@ -46,7 +47,8 @@ El esquema relacional en PostgreSQL (Supabase) está definido en [`prisma/schema
     ```
 - **`VEHICULO` (1) ──< `RESERVA` (N)**: Un vehículo puede estar asociado a múltiples reservas en distintas fechas, pero cada reserva se asocia a un vehículo específico.
   - **¿Dónde vive en el SQL?**: En la tabla `reservas` mediante la llave foránea `vehiculo_id` que apunta a `vehiculos(id)`.
-- **`USUARIO` (1) ──< `VEHICULO` (N)** *(Diseño objetivo del dominio)*: Un usuario puede registrar varios vehículos a su nombre.
+- **`USUARIO` (1) ──< `VEHICULO` (N)**: Un usuario puede registrar varios vehículos a su nombre.
+  - **¿Dónde vive en el SQL?**: En la tabla `vehiculos` mediante la llave foránea `usuario_id` que apunta a `usuarios(id)`.
 
 ### 2. Relación `N:M` (Muchos a Muchos con Tabla Intermedia Explícita)
 
@@ -298,6 +300,12 @@ sistema-gestion-parqueaderos/
 | `GET /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Listar todos los usuarios (sin `password`) |
 | `GET /api/usuarios/:id` | ❌ (`401`) | ✅ *(solo sí mismo)* | ✅ *(todos)* | Si un `cliente` pide otro `:id`, responde `403` |
 | `POST /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Crear usuarios (incluyendo rol `administrador`) |
+| `POST /api/vehiculos` | ❌ (`401`) | ✅ | ✅ | Asigna `usuario_id` desde el JWT (o del body si es `administrador`) |
+| `GET /api/vehiculos/mios` | ❌ (`401`) | ✅ | ✅ | Filtra siempre por `req.usuario.id` (mis vehículos) |
+| `GET /api/vehiculos/:id` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todos)* | Si no es dueño ni `administrador`, responde `404` |
+| `GET /api/vehiculos` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado global paginado (filtros `usuarioId`, `tipo`, `placa`) |
+| `PUT /api/vehiculos/:id` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todos)* | Actualizar datos del vehículo (valida placa única) |
+| `DELETE /api/vehiculos/:id` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todos)* | Eliminar vehículo sin reservas asociadas |
 
 ---
 
@@ -335,6 +343,17 @@ sistema-gestion-parqueaderos/
 | `POST`   | `/api/espacios`              | Crear un nuevo espacio (valida unicidad de `numero`)           | `autenticar` + `permitirRoles('administrador')` |
 | `PUT`    | `/api/espacios/:id`          | Actualizar un espacio (impide cambiar `tipo` si está `ocupado`)| `autenticar` + `permitirRoles('administrador')` |
 | `DELETE` | `/api/espacios/:id`          | Eliminar un espacio libre                                      | `autenticar` + `permitirRoles('administrador')` |
+
+### Vehículos (`/api/vehiculos`)
+
+| Método   | Endpoint              | Descripción                                                          | Acceso                                             |
+| -------- | --------------------- | -------------------------------------------------------------------- | -------------------------------------------------- |
+| `POST`   | `/api/vehiculos`      | Registrar vehículo asociado a `req.usuario.id` (valida placa única)  | `autenticar` (`cliente` o `administrador`)         |
+| `GET`    | `/api/vehiculos/mios` | Listar mis vehículos con filtros (`tipo`, `placa`) y paginación      | `autenticar` (`cliente` o `administrador`)         |
+| `GET`    | `/api/vehiculos/:id`  | Ver detalle de un vehículo (verifica propiedad)                      | `autenticar` (Dueño del vehículo o `administrador`) |
+| `GET`    | `/api/vehiculos`      | Listar todos los vehículos (`usuarioId`, `tipo`, `placa`, paginado)  | `autenticar` + `permitirRoles('administrador')`    |
+| `PUT`    | `/api/vehiculos/:id`  | Actualizar datos de un vehículo                                      | `autenticar` (Dueño del vehículo o `administrador`) |
+| `DELETE` | `/api/vehiculos/:id`  | Eliminar un vehículo sin reservas asociadas                          | `autenticar` (Dueño del vehículo o `administrador`) |
 
 ### Reservas (`/api/reservas`)
 
@@ -490,7 +509,6 @@ erDiagram
 >
 > | Diagrama ER | Estado actual en `schema.prisma` |
 > | --- | --- |
-> | `VEHICULO.usuario_id` (`USUARIO 1:N VEHICULO`) | La tabla `vehiculos` aún no tiene la columna `usuario_id` |
 > | `TARIFA.activa` | La columna `activa` aún no existe en `tarifas` |
 > | `RESERVA 1:1 ENTRADA_SALIDA` | Está modelada como `1:N` (`entrada_salida[]`, pendiente agregar `@unique` en `reserva_id`) |
 > | `fecha_creacion` | La columna se llama `created_at` |

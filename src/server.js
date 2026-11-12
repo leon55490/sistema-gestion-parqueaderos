@@ -22,6 +22,13 @@ app.listen(PUERTO, () => {
   console.log('  Usuarios:');
   console.log('    GET    /api/usuarios              → listar usuarios (solo admin)');
   console.log('    GET    /api/usuarios/:id          → ver usuario por ID');
+  console.log('  Vehículos:');
+  console.log('    GET    /api/vehiculos             → listar todos (solo admin)');
+  console.log('    GET    /api/vehiculos/mios        → listar mis vehículos');
+  console.log('    GET    /api/vehiculos/:id         → ver uno (dueño o admin)');
+  console.log('    POST   /api/vehiculos             → registrar vehículo');
+  console.log('    PUT    /api/vehiculos/:id         → actualizar (dueño o admin)');
+  console.log('    DELETE /api/vehiculos/:id         → eliminar (dueño o admin)');
   console.log('  Espacios:');
   console.log('    GET    /api/espacios              → listar todos');
   console.log('    GET    /api/espacios?estado=libre  → filtrar por estado');
