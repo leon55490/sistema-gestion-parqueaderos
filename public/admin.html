@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Parqueaderos — Cabina de Operadores (Sala operadores)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --card: #334155;
+      --border: #475569;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --purple: #a855f7;
+      --red: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1180px; margin: 0 auto; }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 18px 24px;
+      border-radius: 14px;
+      margin-bottom: 20px;
+    }
+    .header h1 { font-size: 1.4rem; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: rgba(148, 163, 184, 0.15);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .status-pill.online { background: rgba(16, 185, 129, 0.15); color: #34d399; border-color: rgba(16, 185, 129, 0.4); }
+    .status-pill.error { background: rgba(239, 68, 68, 0.15); color: #f87171; border-color: rgba(239, 68, 68, 0.4); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+    .input-row { display: flex; gap: 10px; margin-top: 8px; }
+    input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+    }
+    button {
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .celdas-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .celda-card {
+      background: var(--bg);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      transition: all 0.3s ease;
+    }
+    .celda-card.celda-libre { border-color: rgba(16, 185, 129, 0.65); }
+    .celda-card.celda-reservado { border-color: rgba(245, 158, 11, 0.65); }
+    .celda-card.celda-ocupado { border-color: rgba(168, 85, 247, 0.65); }
+    .celda-card.celda-mantenimiento { border-color: rgba(239, 68, 68, 0.65); }
+    .celda-card.flash {
+      transform: scale(1.04);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.45);
+    }
+
+    .celda-numero { font-size: 1.2rem; font-weight: 800; }
+    .celda-ubicacion { font-size: 0.78rem; color: var(--muted); margin: 4px 0 8px; }
+    .celda-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+    .bg-libre { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    .bg-reservado { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .bg-ocupado { background: rgba(168, 85, 247, 0.22); color: #c084fc; }
+    .bg-mantenimiento { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+
+    #eventos {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 540px;
+      overflow-y: auto;
+      margin-top: 12px;
+    }
+    .evento-item {
+      background: var(--bg);
+      border-left: 4px solid var(--primary);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.85rem;
+    }
+    .evento-item.libre { border-left-color: var(--green); background: rgba(16, 185, 129, 0.08); }
+    .evento-item.salida { border-left-color: var(--amber); background: rgba(245, 158, 11, 0.08); }
+    .evento-item.mensaje { border-left-color: var(--purple); background: rgba(168, 85, 247, 0.08); }
+    .evento-item.error { border-left-color: var(--red); }
+
+    .empty-state {
+      text-align: center;
+      padding: 24px;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>🚧 Cabina de Operadores — Parqueadero en Vivo</h1>
+        <div style="font-size: 0.84rem; color: var(--muted);">
+          Estado inicial por REST (<code>GET /api/espacios</code>) + Eventos exclusivos de sala <code>operadores</code>
+        </div>
+      </div>
+      <div id="socket-pill" class="status-pill">
+        <span class="dot"></span>
+        <span id="socket-status">Desconectado</span>
+      </div>
+    </header>
+
+    <div class="panel">
+      <div style="font-size: 0.82rem; color: var(--muted); font-weight: 600; text-transform: uppercase;">
+        Token JWT de Administrador / Operador (sin "Bearer")
+      </div>
+      <div class="input-row">
+        <input id="token" placeholder="Pega aquí el token JWT de admin@parqueadero.com...">
+        <button id="conectar">🔌 Conectar Cabina</button>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <section class="panel">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h2>🅿️ Mapa de Celdas en Tiempo Real</h2>
+          <span id="resumen-celdas" style="font-size: 0.84rem; color: var(--muted);">Sin sincronizar</span>
+        </div>
+        <div id="celdas" class="celdas-grid">
+          <div class="empty-state" style="grid-column: 1 / -1;">Conéctate con el JWT de administrador para cargar el mapa de celdas.</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>📡 Eventos en Sala <code>operadores</code></h2>
+        <ul id="eventos">
+          <li class="empty-state" id="eventos-vacio">Esperando conexión de operador...</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    let socketActual = null;
+    let cacheEspacios = [];
+
+    function agregar(texto, clase = '') {
+      const vacio = document.getElementById('eventos-vacio');
+      if (vacio) vacio.remove();
+
+      const li = document.createElement('li');
+      li.className = 'evento-item ' + clase;
+      li.textContent = `${new Date().toLocaleTimeString()} — ${texto}`;
+      document.getElementById('eventos').prepend(li);
+    }
+
+    function actualizarResumen() {
+      const libres = cacheEspacios.filter((c) => c.estado === 'libre').length;
+      document.getElementById('resumen-celdas').textContent =
+        `${libres} libre(s) de ${cacheEspacios.length} celdas`;
+    }
+
+    function pintarCeldaHTML(espacio) {
+      const icono = espacio.tipo === 'moto' ? '🏍️' : espacio.tipo === 'bicicleta' ? '🚲' : '🚗';
+      return `
+        <div class="celda-numero">${icono} ${espacio.numero}</div>
+        <div class="celda-ubicacion">${espacio.ubicacion}</div>
+        <span class="celda-badge bg-${espacio.estado}" id="badge-celda-${espacio.id}">${espacio.estado}</span>
+      `;
+    }
+
+    // Semana 10, Paso 5: carga el mapa real desde REST en cada conexión/reconexión
+    async function cargarMapaCeldas() {
+      const res = await fetch('/api/espacios');
+      if (!res.ok) return agregar('❌ Error al consultar /api/espacios: ' + res.status, 'error');
+
+      cacheEspacios = await res.json();
+      const contenedor = document.getElementById('celdas');
+      contenedor.innerHTML = '';
+
+      for (const esp of cacheEspacios) {
+        const card = document.createElement('div');
+        card.id = 'celda-' + esp.id;
+        card.className = `celda-card celda-${esp.estado}`;
+        card.innerHTML = pintarCeldaHTML(esp);
+        contenedor.appendChild(card);
+      }
+      actualizarResumen();
+    }
+
+    function actualizarCeldaEnVivo(esp) {
+      const idx = cacheEspacios.findIndex((c) => c.id === esp.id);
+      if (idx >= 0) cacheEspacios[idx] = { ...cacheEspacios[idx], ...esp };
+      else cacheEspacios.push(esp);
+
+      let card = document.getElementById('celda-' + esp.id);
+      if (!card) {
+        cargarMapaCeldas();
+        return;
+      }
+      card.className = `celda-card celda-${esp.estado} flash`;
+      card.innerHTML = pintarCeldaHTML(cacheEspacios[idx] || esp);
+      setTimeout(() => card.classList.remove('flash'), 2200);
+      actualizarResumen();
+    }
+
+    document.getElementById('conectar').addEventListener('click', () => {
+      const token = document.getElementById('token').value.trim();
+      if (socketActual) socketActual.disconnect();
+
+      const socket = io({ auth: { token } });
+      socketActual = socket;
+
+      socket.on('connect', () => {
+        document.getElementById('socket-pill').className = 'status-pill online';
+        document.getElementById('socket-status').textContent = 'Cabina conectada';
+        agregar('✅ Conectado al servidor Socket.IO');
+        cargarMapaCeldas();
+      });
+
+      socket.on('connect_error', (e) => {
+        document.getElementById('socket-pill').className = 'status-pill error';
+        document.getElementById('socket-status').textContent = 'Rechazado: ' + e.message;
+        agregar('❌ Rechazado: ' + e.message, 'error');
+      });
+
+      // Evento estrella del dominio: celda liberada en tiempo real
+      socket.on('celda:libre', (d) => {
+        agregar(`🟢 ¡Celda libre! Espacio ${d.numero} (${d.tipo} · ${d.ubicacion}) disponible`, 'libre');
+        actualizarCeldaEnVivo(d);
+      });
+
+      // Cualquier cambio de estado de celda (reservado, ocupado, mantenimiento, libre)
+      socket.on('celda:estado', (d) => {
+        actualizarCeldaEnVivo(d);
+      });
+
+      // Evento estrella del dominio: vehículo saliendo del parqueadero
+      socket.on('vehiculo:saliendo', (d) => {
+        agregar(
+          `🚗 Vehículo saliendo — Reserva #${d.reservaId} · Placa: ${d.placa ?? 'N/R'} · Celda(s): ${(d.espacios || []).join(', ')} · Cobrado: $${Number(d.costoTotal ?? 0).toLocaleString('es-CO')} COP`,
+          'salida'
+        );
+      });
+
+      socket.on('reserva:nueva', (d) => {
+        const celdas = (d.espacios || []).map((e) => e.numero).join(', ');
+        agregar(
+          `📥 Nueva reserva #${d.id} (${d.cliente ?? 'Usuario ' + d.usuarioId}) · Placa: ${d.placa ?? 'N/R'} · Celda(s): ${celdas} · $${Number(d.total ?? 0).toLocaleString('es-CO')}`
+        );
+      });
+
+      socket.on('reserva:estado', (d) => {
+        agregar(`🔄 Reserva #${d.id} (usuario ${d.usuarioId}) → ${d.estado}`);
+      });
+
+      socket.on('mensaje-cliente', (d) => {
+        agregar(`💬 Conductor (usuario #${d.de}): ${d.mensaje}`, 'mensaje');
+      });
+    });
+  </script>
+</body>
+</html>

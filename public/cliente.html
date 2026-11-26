@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Parqueaderos — Mi reserva y vehículo en vivo</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --card: #334155;
+      --border: #475569;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --blue: #38bdf8;
+      --purple: #a855f7;
+      --red: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      padding: 24px;
+      line-height: 1.5;
+    }
+
+    .container { max-width: 1120px; margin: 0 auto; }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 18px 24px;
+      border-radius: 14px;
+      margin-bottom: 20px;
+    }
+
+    .header-title { display: flex; align-items: center; gap: 12px; }
+    .header-title h1 { font-size: 1.4rem; font-weight: 700; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: rgba(148, 163, 184, 0.15);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .status-pill.online { background: rgba(16, 185, 129, 0.15); color: #34d399; border-color: rgba(16, 185, 129, 0.4); }
+    .status-pill.error { background: rgba(239, 68, 68, 0.15); color: #f87171; border-color: rgba(239, 68, 68, 0.4); }
+
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+    .status-pill.online .dot { box-shadow: 0 0 8px #34d399; animation: pulse 1.6s infinite; }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.25); opacity: 0.7; }
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 820px) { .controls-grid { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+    }
+
+    .panel-label {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-weight: 600;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .input-row { display: flex; gap: 10px; }
+
+    input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+    input:focus { border-color: var(--primary); }
+
+    button {
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.btn-secondary { background: var(--card); border: 1px solid var(--border); }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .section-header h2 { font-size: 1.15rem; font-weight: 700; }
+
+    #reservas { list-style: none; display: flex; flex-direction: column; gap: 14px; }
+
+    .reserva-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      transition: all 0.35s ease;
+    }
+    .reserva-card.actualizado-flash {
+      border-color: var(--green);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.3), 0 8px 25px -5px rgba(16, 185, 129, 0.25);
+      transform: translateY(-2px);
+    }
+
+    .reserva-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .reserva-id { font-size: 1.05rem; font-weight: 700; }
+    .reserva-total { font-family: monospace; color: var(--muted); font-size: 0.92rem; margin-left: 8px; }
+    .reserva-meta { font-size: 0.84rem; color: var(--muted); margin-bottom: 10px; }
+    .reserva-meta a { color: var(--blue); text-decoration: none; }
+
+    .badge-estado {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .estado-activa { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); }
+    .estado-en_curso { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .estado-completada { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.45); }
+    .estado-cancelada { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
+
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .step { display: flex; flex-direction: column; gap: 5px; }
+    .step-bar { height: 6px; border-radius: 999px; background: var(--card); transition: background 0.35s ease; }
+    .step.activo .step-bar { background: var(--primary); }
+    .step.completado .step-bar { background: var(--green); }
+    .step.cancelado .step-bar { background: var(--red); }
+    .step-label { font-size: 0.72rem; color: var(--muted); font-weight: 600; text-align: center; text-transform: uppercase; }
+    .step.activo .step-label, .step.completado .step-label { color: var(--text); }
+
+    .reserva-update-tag {
+      margin-top: 10px;
+      font-size: 0.78rem;
+      color: #34d399;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+    }
+    .reserva-update-tag.visible { display: inline-flex; }
+
+    #eventos {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 520px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .evento-item {
+      background: var(--bg);
+      border-left: 4px solid var(--primary);
+      border-top: 1px solid rgba(71, 85, 105, 0.5);
+      border-right: 1px solid rgba(71, 85, 105, 0.5);
+      border-bottom: 1px solid rgba(71, 85, 105, 0.5);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.85rem;
+    }
+    .evento-item.tipo-connect { border-left-color: var(--green); }
+    .evento-item.tipo-estado { border-left-color: var(--amber); background: rgba(245, 158, 11, 0.07); }
+    .evento-item.tipo-salida { border-left-color: var(--green); background: rgba(16, 185, 129, 0.1); }
+    .evento-item.tipo-emit { border-left-color: var(--purple); }
+    .evento-item.tipo-http { border-left-color: var(--blue); }
+    .evento-item.tipo-error { border-left-color: var(--red); background: rgba(239, 68, 68, 0.08); }
+
+    .evento-header {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-family: monospace;
+    }
+    .evento-tag { padding: 1px 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); color: var(--text); font-weight: 600; }
+    .evento-payload {
+      margin-top: 6px;
+      padding: 6px 8px;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(71, 85, 105, 0.5);
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 0.75rem;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 28px 16px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+
+    #toast-container {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 1000;
+    }
+    .toast {
+      background: #064e3b;
+      border: 1px solid #10b981;
+      color: #ecfdf5;
+      padding: 14px 18px;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="header-title">
+        <span style="font-size: 1.7rem;">🚗</span>
+        <div>
+          <h1>Parqueaderos — Mi reserva y vehículo en vivo</h1>
+          <div style="font-size: 0.82rem; color: var(--muted);">
+            Sincronización híbrida: API REST (<code>GET /api/reservas/mias</code>) + Sala privada (<code>usuario:&lt;id&gt;</code>)
+          </div>
+        </div>
+      </div>
+      <div id="socket-pill" class="status-pill">
+        <span class="dot"></span>
+        <span id="socket-status-text">Desconectado</span>
+      </div>
+    </header>
+
+    <div class="controls-grid">
+      <div class="panel">
+        <div class="panel-label">
+          <span>1. Autenticación del Socket y API (JWT sin "Bearer")</span>
+          <span id="socket-id-badge" style="font-family: monospace;"></span>
+        </div>
+        <div class="input-row">
+          <input id="token" placeholder="Pega aquí el token JWT de Carlos o María...">
+          <button id="conectar">🔌 Conectar</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-label">
+          <span>2. Consulta rápida a Cabina (Evento: <code>ping-operador</code>)</span>
+        </div>
+        <div class="input-row">
+          <input id="mensaje-operador" placeholder="Ej: Ya voy saliendo por la portería norte">
+          <button id="preguntar">💬 Avisar a cabina</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <section class="panel">
+        <div class="section-header">
+          <h2>🅿️ Mis reservas</h2>
+          <span id="contador-reservas" style="font-size: 0.82rem; color: var(--muted);">0 reservas cargadas</span>
+        </div>
+        <ul id="reservas">
+          <li class="empty-state">Pega tu token JWT y pulsa <strong>Conectar</strong> para ver el estado de tu vehículo en tiempo real.</li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <div class="section-header">
+          <h2>📡 Monitor de Eventos Socket.IO</h2>
+          <button id="limpiar-eventos" class="btn-secondary" style="padding: 5px 10px; font-size: 0.78rem;">Limpiar</button>
+        </div>
+        <ul id="eventos">
+          <li class="empty-state" id="eventos-vacio">Solo recibirás eventos dirigidos a tu sala personal <code>usuario:&lt;id&gt;</code>.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <!-- Servido automáticamente por Socket.IO sobre el mismo servidor HTTP -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    let socketActual = null;
+    const PASOS_FLUJO = ['activa', 'en_curso', 'completada'];
+
+    const ICONOS_ESTADO = {
+      activa: '📅 RESERVA ACTIVA',
+      en_curso: '🅿️ VEHÍCULO EN PARQUEADERO',
+      completada: '✅ SALIDA REGISTRADA',
+      cancelada: '❌ CANCELADA',
+    };
+
+    function actualizarIndicadorSocket(estado, texto, socketId = '') {
+      const pill = document.getElementById('socket-pill');
+      const label = document.getElementById('socket-status-text');
+      const idBadge = document.getElementById('socket-id-badge');
+      pill.className = 'status-pill ' + (estado === 'online' ? 'online' : estado === 'error' ? 'error' : '');
+      label.textContent = texto;
+      idBadge.textContent = socketId ? `socket.id: ${socketId}` : '';
+    }
+
+    function mostrarToast(texto) {
+      const cont = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.innerHTML = `<span>🚗</span><span>${texto}</span>`;
+      cont.appendChild(toast);
+      setTimeout(() => toast.remove(), 4500);
+    }
+
+    function agregar(texto, opciones = {}) {
+      const vacio = document.getElementById('eventos-vacio');
+      if (vacio) vacio.remove();
+
+      const { tipo = 'info', evento = 'socket', payload = null } = opciones;
+      const li = document.createElement('li');
+      li.className = `evento-item tipo-${tipo}`;
+
+      let html = `
+        <div class="evento-header">
+          <span class="evento-tag">${evento}</span>
+          <span>${new Date().toLocaleTimeString()}</span>
+        </div>
+        <div>${texto}</div>
+      `;
+      if (payload !== null && payload !== undefined) {
+        const json = typeof payload === 'string' ? payload : JSON.stringify(payload);
+        html += `<div class="evento-payload">${json}</div>`;
+      }
+
+      li.innerHTML = html;
+      document.getElementById('eventos').prepend(li);
+    }
+
+    function construirStepperHTML(estadoActual) {
+      if (estadoActual === 'cancelada') {
+        return `
+          <div class="stepper">
+            ${PASOS_FLUJO.map((paso) => `
+              <div class="step cancelado">
+                <div class="step-bar"></div>
+                <div class="step-label">${paso.replace('_', ' ')}</div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+      const indiceActual = PASOS_FLUJO.indexOf(estadoActual);
+      return `
+        <div class="stepper">
+          ${PASOS_FLUJO.map((paso, idx) => {
+            let clase = '';
+            if (idx < indiceActual || estadoActual === 'completada') clase = 'completado';
+            else if (idx === indiceActual) clase = 'activo';
+            return `
+              <div class="step ${clase}">
+                <div class="step-bar"></div>
+                <div class="step-label">${paso.replace('_', ' ')}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderizarTarjetaReserva(reserva, fueActualizadaEnVivo = false) {
+      const li = document.createElement('li');
+      li.id = 'reserva-' + reserva.id;
+      li.className = 'reserva-card' + (fueActualizadaEnVivo ? ' actualizado-flash' : '');
+      li.dataset.estado = reserva.estado;
+
+      const placa = reserva.vehiculos?.placa ?? reserva.placa ?? 'Sin placa';
+      const celdas = (reserva.reserva_espacio || [])
+        .map((re) => re.espacios?.numero)
+        .filter(Boolean)
+        .join(', ') || (reserva.espacios || []).map((e) => e.numero || e).join(', ') || '-';
+      const enlaceFoto = reserva.foto_placa_url
+        ? ` · <a href="${reserva.foto_placa_url}" target="_blank">📸 Ver foto placa</a>`
+        : '';
+
+      li.innerHTML = `
+        <div class="reserva-top">
+          <div>
+            <span class="reserva-id">Reserva #${reserva.id}</span>
+            <span class="reserva-total" id="total-reserva-${reserva.id}">$${Number(reserva.total ?? 0).toLocaleString('es-CO')} COP</span>
+          </div>
+          <span class="badge-estado estado-${reserva.estado}" id="badge-reserva-${reserva.id}">
+            ${ICONOS_ESTADO[reserva.estado] || reserva.estado}
+          </span>
+        </div>
+        <div class="reserva-meta" id="meta-reserva-${reserva.id}">
+          🚘 Placa: <strong>${placa}</strong> · 🅿️ Celda(s): <strong>${celdas}</strong>${enlaceFoto}
+        </div>
+        <div id="stepper-reserva-${reserva.id}">
+          ${construirStepperHTML(reserva.estado)}
+        </div>
+        <div class="reserva-update-tag ${fueActualizadaEnVivo ? 'visible' : ''}" id="tag-reserva-${reserva.id}">
+          ⚡ Actualizado en vivo a las ${new Date().toLocaleTimeString()}
+        </div>
+      `;
+      return li;
+    }
+
+    // Semana 10, Paso 5: el estado inicial sale SIEMPRE de la API REST (la fuente de verdad)
+    async function cargarReservas(token) {
+      agregar('🔄 Consultando GET /api/reservas/mias?porPagina=8...', {
+        tipo: 'http',
+        evento: 'HTTP GET',
+      });
+
+      const respuesta = await fetch('/api/reservas/mias?porPagina=8', {
+        headers: { Authorization: 'Bearer ' + token }, // en HTTP sí lleva "Bearer "
+      });
+
+      if (!respuesta.ok) {
+        return agregar('❌ No se pudieron cargar las reservas: HTTP ' + respuesta.status, {
+          tipo: 'error',
+          evento: 'HTTP ' + respuesta.status,
+        });
+      }
+
+      const { datos } = await respuesta.json();
+      const lista = document.getElementById('reservas');
+      lista.innerHTML = '';
+
+      document.getElementById('contador-reservas').textContent = `${datos.length} reserva(s)`;
+
+      if (datos.length === 0) {
+        lista.innerHTML = '<li class="empty-state">Aún no tienes reservas registradas.</li>';
+      } else {
+        for (const r of datos) {
+          lista.append(renderizarTarjetaReserva(r));
+        }
+      }
+
+      agregar(`📥 Estado sincronizado por REST (${datos.length} reservas)`, {
+        tipo: 'http',
+        evento: 'REST SYNC',
+        payload: datos.map((r) => ({ id: r.id, estado: r.estado, total: r.total })),
+      });
+    }
+
+    document.getElementById('conectar').addEventListener('click', () => {
+      const token = document.getElementById('token').value.trim();
+      if (socketActual) socketActual.disconnect();
+
+      const socket = io({ auth: { token } }); // sin URL: conecta al mismo servidor que sirvió cliente.html
+      socketActual = socket;
+
+      // En cada conexión (y al reconectar) se sincroniza el estado actual por REST
+      socket.on('connect', () => {
+        actualizarIndicadorSocket('online', 'Conectado en vivo', socket.id);
+        agregar('✅ Conectado en tiempo real a tu sala privada', {
+          tipo: 'connect',
+          evento: 'connect',
+          payload: { socketId: socket.id, transporte: socket.io.engine.transport.name },
+        });
+        cargarReservas(token);
+      });
+
+      socket.on('connect_error', (e) => {
+        actualizarIndicadorSocket('error', 'Rechazado: ' + e.message);
+        agregar('❌ Rechazado: ' + e.message, {
+          tipo: 'error',
+          evento: 'connect_error',
+        });
+      });
+
+      socket.on('disconnect', (razon) => {
+        actualizarIndicadorSocket('error', 'Desconectado (' + razon + ')');
+        agregar('🔌 Desconectado: ' + razon, { tipo: 'error', evento: 'disconnect' });
+      });
+
+      // Evento 1: cambio de estado de MI reserva (ingreso / foto placa / salida / cancelación)
+      socket.on('reserva:estado', (d) => {
+        agregar(`🅿️ Tu reserva #${d.id} pasó a: ${d.estado}`, {
+          tipo: 'estado',
+          evento: 'reserva:estado',
+          payload: d,
+        });
+        mostrarToast(`Reserva #${d.id} → ${d.estado}`);
+
+        const li = document.getElementById('reserva-' + d.id);
+        if (li) {
+          const anterior = li.dataset.estado;
+          li.dataset.estado = d.estado;
+
+          const badge = document.getElementById('badge-reserva-' + d.id);
+          if (badge) {
+            badge.className = `badge-estado estado-${d.estado}`;
+            badge.textContent = ICONOS_ESTADO[d.estado] || d.estado;
+          }
+
+          if (d.total != null) {
+            const totalEl = document.getElementById('total-reserva-' + d.id);
+            if (totalEl) totalEl.textContent = `$${Number(d.total).toLocaleString('es-CO')} COP`;
+          }
+
+          if (d.foto_placa_url) {
+            cargarReservas(token);
+          }
+
+          const stepper = document.getElementById('stepper-reserva-' + d.id);
+          if (stepper) stepper.innerHTML = construirStepperHTML(d.estado);
+
+          const tag = document.getElementById('tag-reserva-' + d.id);
+          if (tag) {
+            tag.className = 'reserva-update-tag visible';
+            tag.textContent = `⚡ Actualizado en vivo (${anterior} → ${d.estado}) a las ${new Date().toLocaleTimeString()}`;
+          }
+
+          li.classList.remove('actualizado-flash');
+          void li.offsetWidth;
+          li.classList.add('actualizado-flash');
+          setTimeout(() => li.classList.remove('actualizado-flash'), 2800);
+        } else {
+          cargarReservas(token);
+        }
+      });
+
+      // Evento 2 (dominio Parqueaderos): vehículo saliendo con valor cobrado (privado en usuario:<id>)
+      socket.on('vehiculo:saliendo', (d) => {
+        agregar(
+          `🚗 Salida registrada — Placa ${d.placa ?? '-'} · Cobro: $${Number(d.costoTotal ?? 0).toLocaleString('es-CO')} COP`,
+          { tipo: 'salida', evento: 'vehiculo:saliendo', payload: d }
+        );
+        mostrarToast(`Salida vehículo ${d.placa ?? ''} · Total: $${Number(d.costoTotal ?? 0).toLocaleString('es-CO')}`);
+      });
+    });
+
+    document.getElementById('preguntar').addEventListener('click', () => {
+      if (!socketActual || !socketActual.connected) {
+        return agregar('❌ Conéctate primero con tu JWT antes de enviar mensaje a cabina', {
+          tipo: 'error',
+          evento: 'ping-operador',
+        });
+      }
+      const input = document.getElementById('mensaje-operador');
+      const texto = input.value.trim();
+      if (!texto) return;
+      socketActual.emit('ping-operador', texto);
+      agregar(`📤 Enviado a cabina: "${texto}"`, { tipo: 'emit', evento: 'ping-operador' });
+      input.value = '';
+    });
+
+    document.getElementById('limpiar-eventos').addEventListener('click', () => {
+      document.getElementById('eventos').innerHTML =
+        '<li class="empty-state" id="eventos-vacio">Bitácora limpia.</li>';
+    });
+  </script>
+</body>
+</html>

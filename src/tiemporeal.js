@@ -1,49 +1,74 @@
 // src/tiemporeal.js — Socket.IO montado sobre el mismo servidor HTTP de la API
+// Autenticación con el mismo JWT en el handshake y salas decididas por el servidor (nunca io.emit global).
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 
-let io; // instancia única; los services la usan a través de las funciones de abajo
+let io = null; // instancia única; los services la usan solo mediante las funciones exportadas abajo
 
 export function iniciarTiempoReal(servidorHttp) {
-	io = new Server(servidorHttp, {
-		cors: { origin: '*' }, // en la semana 14 lo restringimos como se debe
-	});
+  io = new Server(servidorHttp, {
+    cors: { origin: '*' }, // en la semana 14 se restringe al origen del frontend
+  });
 
-	// Middleware de Socket.IO: corre UNA vez, en el handshake, antes de aceptar la conexión.
-	// Es el mismo JWT de la API, pero llega en auth.token y SIN la palabra "Bearer"
-	io.use((socket, next) => {
-		const token = socket.handshake.auth?.token;
-		if (!token) return next(new Error('Token requerido'));
-		try {
-			const payload = jwt.verify(token, process.env.JWT_SECRET);
-			socket.usuario = { id: payload.sub, rol: payload.rol };
-			next();
-		} catch {
-			next(new Error('Token inválido o expirado'));
-		}
-	});
+  // Middleware de Socket.IO: corre UNA vez en el handshake antes de aceptar la conexión.
+  // Recibe el mismo JWT de la API en auth.token (SIN el prefijo "Bearer").
+  io.use((socket, next) => {
+    const token = socket.handshake.auth?.token;
+    if (!token) {
+      return next(new Error('Token requerido'));
+    }
 
-	io.on('connection', (socket) => {
-		const { id, rol } = socket.usuario;
-		console.log(`🔌 Conectado: usuario ${id} (${rol})`);
+    try {
+      const payload = jwt.verify(token, process.env.JWT_SECRET);
+      socket.usuario = { id: Number(payload.sub), rol: payload.rol };
+      next();
+    } catch {
+      return next(new Error('Token inválido o expirado'));
+    }
+  });
 
-		// ROOMS: el servidor decide la sala con el id del TOKEN, nunca con un dato del cliente
-		socket.join(`usuario:${id}`);
-		if (rol === 'ADMIN') socket.join('admins');
+  io.on('connection', (socket) => {
+    const { id, rol } = socket.usuario;
 
-		socket.on('disconnect', () => {
-			console.log(`🔌 Desconectado: usuario ${id}`);
-		});
-	});
+    // ROOMS: el servidor asigna las salas con el id y rol extraídos del JWT verificado,
+    // jamás con datos enviados por el cliente.
+    socket.join(`usuario:${id}`);
 
-	return io;
+    if (rol === 'administrador') {
+      socket.join('operadores');
+    }
+
+    console.log(`🔌 Conectado: usuario ${id} (${rol})`);
+
+    // Comunicación cliente -> cabina de operadores: el remitente "de" sale siempre del JWT
+    socket.on('ping-operador', (texto) => {
+      if (typeof texto !== 'string') return;
+      const mensaje = texto.trim().slice(0, 200);
+      if (!mensaje) return;
+      io.to('operadores').emit('mensaje-cliente', { de: id, mensaje });
+    });
+
+    socket.on('disconnect', () => {
+      console.log(`🔌 Desconectado: usuario ${id}`);
+    });
+  });
+
+  return io;
 }
 
-// Lo que usan los services para notificar (sin saber nada más de Socket.IO)
+// Emite únicamente a la sala privada del dueño del recurso (usuario:<id>)
 export function notificarUsuario(usuarioId, evento, datos) {
-	if (io) io.to(`usuario:${usuarioId}`).emit(evento, datos);
+  if (io && usuarioId != null) {
+    io.to(`usuario:${Number(usuarioId)}`).emit(evento, datos);
+  }
 }
 
-export function notificarAdmins(evento, datos) {
-	if (io) io.to('admins').emit(evento, datos);
+// Emite únicamente a la sala del personal operativo/administrador (operadores)
+export function notificarOperadores(evento, datos) {
+  if (io) {
+    io.to('operadores').emit(evento, datos);
+  }
 }
+
+// Alias compatible con la convención de CampusEats
+export const notificarAdmins = notificarOperadores;

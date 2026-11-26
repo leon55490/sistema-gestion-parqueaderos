@@ -34,6 +34,8 @@ app.use(morgan('dev')); // Logger
 app.use(express.json()); // Parseo automático del body a JSON
 // Semana 9: las fotos de las placas subidas al ingresar se sirven como archivos estáticos
 app.use('/imagenes/placas', express.static('uploads/placas'));
+// Semana 10: páginas de demostración de tiempo real (cliente.html, admin.html)
+app.use(express.static('public'));
 
 // Reto 1: Middleware de mantenimiento (va antes de las rutas para bloquearlas si aplica)
 app.use(middlewareMantenimiento);

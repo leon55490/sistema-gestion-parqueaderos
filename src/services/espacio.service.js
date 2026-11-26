@@ -3,6 +3,7 @@
 
 import { prisma } from '../db.js';
 import { conflicto, datosInvalidos } from '../errores.js';
+import { notificarOperadores } from '../tiemporeal.js';
 
 export const TIPOS_VALIDOS   = ['carro', 'moto', 'bicicleta'];
 export const ESTADOS_VALIDOS = ['libre', 'ocupado', 'reservado', 'mantenimiento'];
@@ -95,7 +96,12 @@ export async function crear(datos) {
     },
   });
 
-  return formatearEspacio(nuevo);
+  const formateado = formatearEspacio(nuevo);
+  notificarOperadores('celda:estado', formateado);
+  if (formateado.estado === 'libre') {
+    notificarOperadores('celda:libre', formateado);
+  }
+  return formateado;
 }
 
 export async function actualizar(id, datos) {
@@ -138,7 +144,12 @@ export async function actualizar(id, datos) {
     data,
   });
 
-  return formatearEspacio(actualizado);
+  const formateado = formatearEspacio(actualizado);
+  notificarOperadores('celda:estado', formateado);
+  if (formateado.estado === 'libre') {
+    notificarOperadores('celda:libre', formateado);
+  }
+  return formateado;
 }
 
 export async function eliminar(id) {

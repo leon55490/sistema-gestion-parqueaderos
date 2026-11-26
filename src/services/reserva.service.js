@@ -4,6 +4,19 @@
 import { prisma } from '../db.js';
 import { conflicto, noEncontrado } from '../errores.js';
 import { enviarConfirmacionReserva, enviarReciboSalida } from './email.service.js';
+import { notificarOperadores, notificarUsuario } from '../tiemporeal.js';
+
+function extraerEspaciosReserva(reserva) {
+  return (reserva.reserva_espacio || [])
+    .filter((re) => re.espacios)
+    .map((re) => ({
+      id: Number(re.espacios.id),
+      numero: re.espacios.numero,
+      tipo: re.espacios.tipo,
+      ubicacion: re.espacios.ubicacion,
+      estado: re.espacios.estado,
+    }));
+}
 
 // Qué relaciones acompañan a una reserva al leerla.
 // El usuario va SIEMPRE con select: el password nunca sale en una respuesta.
@@ -172,6 +185,27 @@ export async function crearReserva({ usuarioId, vehiculoId, fechaInicio, fechaFi
     });
   }
 
+  // Semana 10: avisos en tiempo real DESPUÉS del commit, dirigidos a salas (nunca io.emit global)
+  const espaciosReservados = extraerEspaciosReserva(reserva);
+  notificarOperadores('reserva:nueva', {
+    id: reserva.id,
+    usuarioId: reserva.usuario_id,
+    cliente: reserva.usuarios?.nombre ?? null,
+    placa: reserva.vehiculos?.placa ?? null,
+    espacios: espaciosReservados,
+    total: reserva.total,
+  });
+  for (const esp of espaciosReservados) {
+    notificarOperadores('celda:estado', esp);
+  }
+  notificarUsuario(reserva.usuario_id, 'reserva:estado', {
+    id: reserva.id,
+    estado: reserva.estado,
+    total: reserva.total,
+    placa: reserva.vehiculos?.placa ?? null,
+    espacios: espaciosReservados,
+  });
+
   return reserva;
 }
 
@@ -180,7 +214,7 @@ const ESTADOS_FINALES = ['completada', 'cancelada'];
 
 // Semana 9: Registrar foto de la placa al ingresar el vehículo al parqueadero (Multer guarda en disco, BD guarda ruta)
 export async function registrarFotoPlacaIngreso(id, fotoPlacaUrl) {
-  return prisma.$transaction(async (tx) => {
+  const reservaActualizada = await prisma.$transaction(async (tx) => {
     const reserva = await tx.reservas.findUnique({
       where: { id: BigInt(id) },
       include: {
@@ -233,6 +267,31 @@ export async function registrarFotoPlacaIngreso(id, fotoPlacaUrl) {
 
     return formatearReserva(actualizada);
   });
+
+  // Semana 10: tras el commit del ingreso físico, solo el dueño (usuario:<id>) y operadores reciben los datos
+  const espaciosOcupados = extraerEspaciosReserva(reservaActualizada);
+  notificarUsuario(reservaActualizada.usuario_id, 'reserva:estado', {
+    id: reservaActualizada.id,
+    estado: reservaActualizada.estado,
+    total: reservaActualizada.total,
+    placa: reservaActualizada.vehiculos?.placa ?? null,
+    foto_placa_url: reservaActualizada.foto_placa_url,
+    espacios: espaciosOcupados,
+  });
+  notificarOperadores('reserva:estado', {
+    id: reservaActualizada.id,
+    usuarioId: reservaActualizada.usuario_id,
+    estado: reservaActualizada.estado,
+    placa: reservaActualizada.vehiculos?.placa ?? null,
+    foto_placa_url: reservaActualizada.foto_placa_url,
+    total: reservaActualizada.total,
+    espacios: espaciosOcupados,
+  });
+  for (const esp of espaciosOcupados) {
+    notificarOperadores('celda:estado', esp);
+  }
+
+  return reservaActualizada;
 }
 
 export async function cambiarEstado(id, estado) {
@@ -343,6 +402,53 @@ export async function cambiarEstado(id, estado) {
   if (estado === 'completada' && reservaActualizada.usuarios?.correo) {
     enviarReciboSalida(reservaActualizada.usuarios.correo, reservaActualizada).catch((err) => {
       console.error('No se pudo enviar el recibo de salida:', err.message || err.code);
+    });
+  }
+
+  // Semana 10: Eventos de tiempo real del dominio Parqueaderos DESPUÉS del commit.
+  // 1) usuario:<id> recibe el estado y salida de SU vehículo (placa, hora y cobro son datos personales).
+  // 2) operadores recibe el estado operativo y el aviso "celda:libre" cuando se desocupa un espacio.
+  const espaciosActualizados = extraerEspaciosReserva(reservaActualizada);
+  const placa = reservaActualizada.vehiculos?.placa ?? null;
+  const fechaSalida =
+    reservaActualizada.entrada_salida?.[0]?.fecha_salida ?? reservaActualizada.fecha_fin ?? null;
+
+  notificarUsuario(reservaActualizada.usuario_id, 'reserva:estado', {
+    id: reservaActualizada.id,
+    estado: reservaActualizada.estado,
+    total: reservaActualizada.total,
+    placa,
+    espacios: espaciosActualizados,
+  });
+
+  notificarOperadores('reserva:estado', {
+    id: reservaActualizada.id,
+    usuarioId: reservaActualizada.usuario_id,
+    estado: reservaActualizada.estado,
+    total: reservaActualizada.total,
+    placa,
+    espacios: espaciosActualizados,
+  });
+
+  for (const esp of espaciosActualizados) {
+    notificarOperadores('celda:estado', esp);
+    if (esp.estado === 'libre') {
+      notificarOperadores('celda:libre', esp);
+    }
+  }
+
+  if (estado === 'completada') {
+    const eventoSalida = {
+      reservaId: reservaActualizada.id,
+      placa,
+      espacios: espaciosActualizados.map((e) => e.numero),
+      costoTotal: reservaActualizada.total,
+      fechaSalida,
+    };
+    notificarUsuario(reservaActualizada.usuario_id, 'vehiculo:saliendo', eventoSalida);
+    notificarOperadores('vehiculo:saliendo', {
+      ...eventoSalida,
+      usuarioId: reservaActualizada.usuario_id,
     });
   }
 

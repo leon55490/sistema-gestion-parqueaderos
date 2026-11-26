@@ -28,6 +28,7 @@ El proyecto cuenta con una API REST desarrollada en Node.js (ES Modules) utiliza
 | **Vehículos (`/api/vehiculos`)** | ✅ Implementado | CRUD completo con relación `usuario_id` (`USUARIO 1:N VEHICULO`), `/api/vehiculos/mios` desde JWT, filtros (`tipo`, `placa`, `usuarioId`), paginación y control de propiedad. |
 | **Reservas Transaccionales (`/api/reservas`)** | ✅ Implementado | Creación con `prisma.$transaction`, bloqueo atómico de espacios (`updateMany`), identidad derivada de `req.usuario.id` (nunca del body), `/api/reservas/mias` y paginación con `Promise.all`. |
 | **Servicios Externos (Correo Ethereal, Multer y API Tasas USD)** | ✅ Implementado | Recibo de salida con el valor cobrado y confirmación vía `nodemailer` + Ethereal después del commit y con `.catch()`, foto de la placa al ingresar con `multer` (`uploads/placas`, errores `415`/`413`/`400`), y tarifas en dólares para extranjeros con `open.er-api.com`, timeout de 3 s y degradación elegante. |
+| **Tiempo Real con Socket.IO (`/cliente.html` y `/admin.html`)** | ✅ Implementado | Autenticación JWT en el handshake (`io.use`), salas decididas en el servidor (`usuario:<id>` y `operadores`, nunca `io.emit`), eventos `celda:libre`, `vehiculo:saliendo` y `reserva:estado` después del commit, y paneles en `public/` que arrancan desde REST. |
 | **Pruebas de Rollback, Concurrencia y Tercero Lento** | ✅ Implementado | Scripts en `experimentos/rollback-reserva.mjs`, `experimentos/carrera-reservas.mjs` y `experimentos/tercero-lento.mjs`. |
 | **CRUD independiente de Tarifas y Entradas/Salidas** | 🔜 En esquema BD | Tablas y relaciones ya creadas en Supabase y cargadas en el seed; pendientes de exponer sus propios endpoints CRUD dedicados. |
 
@@ -438,6 +439,32 @@ Siguiendo la regla de oro de servicios externos (**adentro de `$transaction` sol
 3. **API de terceros — Tasa de cambio USD para tarifas a extranjeros (`src/services/tasas.service.js`)**:
    - Endpoints `GET /api/espacios/:id/tarifa-usd`, `GET /api/espacios/tarifas-usd` y `GET /api/reservas/:id/recibo-usd`.
    - Consulta `open.er-api.com` con `AbortSignal.timeout(3000)` (máximo 3 segundos), verifica la estructura de la respuesta (`typeof tasaCop === 'number'`) y aplica **degradación elegante**: si el tercero falla o tarda más de 3 s, responde `200 OK` con los precios en COP y `usd: null, tasa: null, fuente: "no-disponible"`, nunca `500`.
+
+---
+
+## ⚡ Tiempo Real con WebSocket y Socket.IO (Semana 10)
+
+En [`src/tiemporeal.js`](src/tiemporeal.js) y [`src/server.js`](src/server.js), **Socket.IO** comparte el mismo servidor HTTP (`http.createServer(app)`) con Express:
+
+1. **Autenticación en el handshake (`io.use`)**: Antes de aceptar la conexión WebSocket, el servidor verifica `socket.handshake.auth.token` con `jwt.verify(token, process.env.JWT_SECRET)`. Si falta o es inválido/expirado (o si trae el prefijo `"Bearer "`), la conexión se rechaza sin abrirse.
+2. **Salas (`rooms`) decididas exclusivamente en el servidor**: El cliente jamás elige a qué sala unirse; el servidor toma `id` y `rol` del JWT verificado:
+   - Todo usuario autenticado entra únicamente a su sala privada `usuario:<id>`.
+   - Solo si `rol === 'administrador'`, entra además a la sala `operadores`.
+   - **Nunca se usa `io.emit(...)` global**: cada evento viaja únicamente a la sala autorizada.
+3. **Aviso siempre después de guardar en la base de datos**: Los servicios (`reserva.service.js` y `espacio.service.js`) invocan `notificarUsuario` y `notificarOperadores` **después** de que `prisma.$transaction` hace commit, evitando notificar estados que pudieran revertirse con `ROLLBACK`.
+4. **Sincronización híbrida REST + Socket (`public/`)**:
+   - [`public/cliente.html`](public/cliente.html) (`http://localhost:3600/cliente.html`): al conectar o reconectar consulta `GET /api/reservas/mias` por HTTP REST (fuente de verdad) y usa el socket (`reserva:estado`, `vehiculo:saliendo`) solo para actualizar en vivo sus reservas, además de permitir enviar avisos a cabina (`ping-operador`).
+   - [`public/admin.html`](public/admin.html) (`http://localhost:3600/admin.html`): al conectar consulta `GET /api/espacios` por REST para pintar el mapa de celdas y escucha en la sala `operadores` los eventos `celda:libre`, `celda:estado`, `vehiculo:saliendo`, `reserva:nueva`, `reserva:estado` y `mensaje-cliente`.
+
+### Matriz de Privacidad y Control de Acceso por Salas («¿Quién NO debe recibir esto?»)
+
+| Evento Socket.IO | Cuándo se emite (tras commit) | Sala destino | ¿Quién NO debe recibirlo y por qué? |
+| --- | --- | --- | --- |
+| `vehiculo:saliendo` | Al registrar la salida del vehículo (`POST /api/reservas/:id/salida` o `PATCH` a `completada`) | `usuario:<id>` *(dueño)* y `operadores` | **Los demás clientes/usuarios (`usuario:<otroId>`) y usuarios no autenticados.** La placa del vehículo, la hora exacta de entrada/salida y el valor cobrado son **datos personales y de movilidad privada** del conductor; exponerlos con `io.emit` permitiría a terceros rastrear cuándo entra o sale el vehículo de otra persona. |
+| `celda:libre` / `celda:estado` | Al liberarse un espacio tras una salida/cancelación o cambiar el estado de una celda | `operadores` | **Los clientes regulares y conexiones sin autenticar.** Es telemetría operativa en vivo para la cabina de control y portería del parqueadero; los clientes consultan disponibilidad bajo demanda por el catálogo REST (`GET /api/espacios?estado=libre`). |
+| `reserva:estado` | Al crear reserva, subir foto de placa al ingreso (`en_curso`) o cambiar estado | `usuario:<id>` *(dueño)* y `operadores` | **Cualquier otro cliente distinto al titular de la reserva.** Igual que en `GET /api/reservas/:id` (donde la reserva ajena responde `404`), en el canal WebSocket un cliente (ej. María) jamás debe enterarse del estado, celda asignada ni foto de placa de la reserva de otro cliente (ej. Carlos). |
+| `reserva:nueva` | Al confirmar una nueva reserva en `$transaction` (`POST /api/reservas`) | `operadores` | **Todos los clientes (`rol === 'cliente'`).** Contiene quién reservó, qué placa ingresará y el monto estimado, información que solo compete a la operación administrativa del parqueadero. |
+| `mensaje-cliente` *(desde `ping-operador`)* | Cuando un conductor envía una consulta rápida a portería/cabina | `operadores` | **Los demás clientes.** El mensaje puede incluir indicaciones personales del conductor y el servidor inyecta el remitente (`de: socket.usuario.id`) desde el JWT para impedir suplantación de identidad. |
 
 ---
 
