@@ -4,6 +4,7 @@ import { body, param, query } from 'express-validator';
 import * as controlador from '../controllers/reserva.controller.js';
 import { autenticar, permitirRoles } from '../middlewares/auth.js';
 import { validar } from '../middlewares/validar.js';
+import { subirImagen } from '../middlewares/subirImagen.js';
 
 const router = Router();
 
@@ -45,6 +46,15 @@ router.get(
   controlador.obtener
 );
 
+// Semana 9 (Plus API de terceros): consultar valor de la reserva en USD para clientes extranjeros
+router.get(
+  '/:id/recibo-usd',
+  autenticar,
+  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
+  validar,
+  controlador.reciboUsd
+);
+
 // Crear reserva: usuario autenticado (el usuarioId sale de req.usuario.id del JWT)
 router.post(
   '/',
@@ -59,7 +69,30 @@ router.post(
   controlador.crear
 );
 
+// Semana 9: Subir foto de la placa al ingresar el vehículo (solo administrador).
+// El orden importa: primero autenticar, rol y validación del id; después Multer.
+router.post(
+  '/:id/foto-placa',
+  autenticar,
+  permitirRoles('administrador'),
+  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
+  validar,
+  subirImagen.single('imagen'),
+  controlador.subirFotoPlaca
+);
+
+// Semana 9: Registrar salida del vehículo, liberar espacio y enviar recibo por correo (solo administrador)
+router.post(
+  '/:id/salida',
+  autenticar,
+  permitirRoles('administrador'),
+  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
+  validar,
+  controlador.registrarSalida
+);
+
 // Cambiar estado de una reserva (en_curso, completada, cancelada): solo administrador
+// Si pasa a 'completada', también registra la salida y dispara el recibo por correo con .catch()
 router.patch(
   '/:id/estado',
   autenticar,

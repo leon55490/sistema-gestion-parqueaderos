@@ -3,6 +3,7 @@
 // NO conoce req, res ni códigos HTTP.
 import { prisma } from '../db.js';
 import { conflicto, noEncontrado } from '../errores.js';
+import { enviarConfirmacionReserva, enviarReciboSalida } from './email.service.js';
 
 // Qué relaciones acompañan a una reserva al leerla.
 // El usuario va SIEMPRE con select: el password nunca sale en una respuesta.
@@ -16,14 +17,20 @@ const conDetalle = {
       tarifas: { select: { id: true, tipo_vehiculo: true, precio_hora: true, precio_dia: true } },
     },
   },
+  entrada_salida: {
+    orderBy: { id: 'desc' },
+  },
 };
 
 function formatearReserva(reserva) {
   if (!reserva) return null;
-  const total = (reserva.reserva_espacio || []).reduce(
+  const totalReservado = (reserva.reserva_espacio || []).reduce(
     (acc, item) => acc + Number(item.precio_aplicado || 0),
     0
   );
+  const ultimoAcceso = reserva.entrada_salida?.[0] ?? null;
+  const total = ultimoAcceso?.costo_total != null ? Number(ultimoAcceso.costo_total) : totalReservado;
+
   return {
     ...reserva,
     id: Number(reserva.id),
@@ -84,85 +91,158 @@ export async function listarReservas({ usuarioId, estado, pagina = 1, porPagina 
 // items llega como [{ espacioId: 1, horas: 2 }, ...]
 export async function crearReserva({ usuarioId, vehiculoId, fechaInicio, fechaFin, items }) {
   // $transaction con una función: todo lo que use "tx" se confirma junto o no se confirma (ROLLBACK)
-  return prisma.$transaction(async (tx) => {
-    const usuario = await tx.usuarios.findUnique({ where: { id: BigInt(usuarioId) } });
-    if (!usuario) throw noEncontrado(`Usuario ${usuarioId} no existe`);
+  const reserva = await prisma.$transaction(
+    async (tx) => {
+      const usuario = await tx.usuarios.findUnique({ where: { id: BigInt(usuarioId) } });
+      if (!usuario) throw noEncontrado(`Usuario ${usuarioId} no existe`);
 
-    if (vehiculoId) {
-      const vehiculo = await tx.vehiculos.findUnique({ where: { id: BigInt(vehiculoId) } });
-      if (!vehiculo) throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
-      if (
-        usuario.rol !== 'administrador' &&
-        vehiculo.usuario_id &&
-        Number(vehiculo.usuario_id) !== Number(usuarioId)
-      ) {
-        throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
-      }
-    }
-
-    const itemsParaCrear = [];
-
-    for (const item of items) {
-      const horas = Number(item.horas) || 1;
-      const espacio = await tx.espacios.findUnique({ where: { id: BigInt(item.espacioId) } });
-      if (!espacio) throw noEncontrado(`Espacio ${item.espacioId} no existe`);
-
-      // La condición (estado: 'libre') viaja DENTRO del UPDATE:
-      // la base revisa y cambia el estado en un solo paso atómico, aunque lleguen 20 reservas a la vez
-      const { count } = await tx.espacios.updateMany({
-        where: { id: espacio.id, estado: 'libre' },
-        data: { estado: 'reservado' },
-      });
-
-      if (count === 0) {
-        // Este throw aborta la transacción completa: ROLLBACK automático de cualquier cambio previo
-        throw conflicto(`El espacio "${espacio.numero}" no está disponible para reservar`);
+      if (vehiculoId) {
+        const vehiculo = await tx.vehiculos.findUnique({ where: { id: BigInt(vehiculoId) } });
+        if (!vehiculo) throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
+        if (
+          usuario.rol !== 'administrador' &&
+          vehiculo.usuario_id &&
+          Number(vehiculo.usuario_id) !== Number(usuarioId)
+        ) {
+          throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
+        }
       }
 
-      // Buscar la tarifa vigente en la BD según el tipo de espacio (el precio sale de la base, nunca del request)
-      const tarifa = await tx.tarifas.findFirst({
-        where: { tipo_vehiculo: espacio.tipo },
+      const itemsParaCrear = [];
+
+      for (const item of items) {
+        const horas = Number(item.horas) || 1;
+        const espacio = await tx.espacios.findUnique({ where: { id: BigInt(item.espacioId) } });
+        if (!espacio) throw noEncontrado(`Espacio ${item.espacioId} no existe`);
+
+        // La condición (estado: 'libre') viaja DENTRO del UPDATE:
+        // la base revisa y cambia el estado en un solo paso atómico, aunque lleguen 20 reservas a la vez
+        const { count } = await tx.espacios.updateMany({
+          where: { id: espacio.id, estado: 'libre' },
+          data: { estado: 'reservado' },
+        });
+
+        if (count === 0) {
+          // Este throw aborta la transacción completa: ROLLBACK automático de cualquier cambio previo
+          throw conflicto(`El espacio "${espacio.numero}" no está disponible para reservar`);
+        }
+
+        // Buscar la tarifa vigente en la BD según el tipo de espacio (el precio sale de la base, nunca del request)
+        const tarifa = await tx.tarifas.findFirst({
+          where: { tipo_vehiculo: espacio.tipo },
+        });
+
+        const precioUnitarioHora = tarifa ? Number(tarifa.precio_hora) : 3000;
+        const precioAplicado = precioUnitarioHora * horas;
+
+        itemsParaCrear.push({
+          espacio_id: espacio.id,
+          tarifa_id: tarifa ? tarifa.id : null,
+          precio_aplicado: precioAplicado, // se congela el precio calculado al momento de reservar
+          fecha_reserva: new Date(),
+        });
+      }
+
+      // La reserva y sus espacios asignados (tabla intermedia N-M) en una sola escritura anidada
+      const inicio = fechaInicio ? new Date(fechaInicio) : new Date();
+      const fin = fechaFin ? new Date(fechaFin) : new Date(inicio.getTime() + 60 * 60 * 1000);
+
+      const nuevaReserva = await tx.reservas.create({
+        data: {
+          usuario_id: BigInt(usuarioId),
+          vehiculo_id: vehiculoId ? BigInt(vehiculoId) : null,
+          fecha_inicio: inicio,
+          fecha_fin: fin,
+          estado: 'activa',
+          reserva_espacio: { create: itemsParaCrear },
+        },
+        include: conDetalle,
       });
 
-      const precioUnitarioHora = tarifa ? Number(tarifa.precio_hora) : 3000;
-      const precioAplicado = precioUnitarioHora * horas;
+      return formatearReserva(nuevaReserva);
+    },
+    { maxWait: 15000, timeout: 15000 }
+  );
 
-      itemsParaCrear.push({
-        espacio_id: espacio.id,
-        tarifa_id: tarifa ? tarifa.id : null,
-        precio_aplicado: precioAplicado, // se congela el precio calculado al momento de reservar
-        fecha_reserva: new Date(),
-      });
-    }
-
-    // La reserva y sus espacios asignados (tabla intermedia N-M) en una sola escritura anidada
-    const inicio = fechaInicio ? new Date(fechaInicio) : new Date();
-    const fin = fechaFin ? new Date(fechaFin) : new Date(inicio.getTime() + 60 * 60 * 1000);
-
-    const nuevaReserva = await tx.reservas.create({
-      data: {
-        usuario_id: BigInt(usuarioId),
-        vehiculo_id: vehiculoId ? BigInt(vehiculoId) : null,
-        fecha_inicio: inicio,
-        fecha_fin: fin,
-        estado: 'activa',
-        reserva_espacio: { create: itemsParaCrear },
-      },
-      include: conDetalle,
+  // Semana 9: el correo va DESPUÉS del commit (un correo enviado no tiene rollback).
+  // "Dispara y no esperes": sin await, y con .catch() para que un fallo SMTP nunca tumbe la reserva.
+  if (reserva.usuarios?.correo) {
+    enviarConfirmacionReserva(reserva.usuarios.correo, reserva).catch((err) => {
+      console.error('No se pudo enviar el correo de confirmación:', err.message || err.code);
     });
+  }
 
-    return formatearReserva(nuevaReserva);
-  }, { maxWait: 15000, timeout: 15000 });
+  return reserva;
 }
 
 // Regla de negocio: una reserva completada o cancelada ya no cambia de estado
 const ESTADOS_FINALES = ['completada', 'cancelada'];
 
-export async function cambiarEstado(id, estado) {
+// Semana 9: Registrar foto de la placa al ingresar el vehículo al parqueadero (Multer guarda en disco, BD guarda ruta)
+export async function registrarFotoPlacaIngreso(id, fotoPlacaUrl) {
   return prisma.$transaction(async (tx) => {
     const reserva = await tx.reservas.findUnique({
       where: { id: BigInt(id) },
-      include: { reserva_espacio: true },
+      include: {
+        reserva_espacio: true,
+        entrada_salida: { orderBy: { id: 'desc' } },
+      },
+    });
+    if (!reserva) throw noEncontrado('Reserva no encontrada');
+
+    if (ESTADOS_FINALES.includes(reserva.estado)) {
+      throw conflicto(`No se puede registrar ingreso ni foto en una reserva ${reserva.estado}`);
+    }
+
+    const espacioIds = reserva.reserva_espacio
+      .map((re) => re.espacio_id)
+      .filter((espId) => espId !== null);
+
+    // Al ingresar físicamente el vehículo, los espacios reservados pasan a 'ocupado'
+    if (espacioIds.length > 0) {
+      await tx.espacios.updateMany({
+        where: { id: { in: espacioIds } },
+        data: { estado: 'ocupado' },
+      });
+    }
+
+    const accesoAbierto = reserva.entrada_salida.find((es) => !es.fecha_salida);
+    if (accesoAbierto) {
+      await tx.entrada_salida.update({
+        where: { id: accesoAbierto.id },
+        data: { foto_placa_url: fotoPlacaUrl },
+      });
+    } else {
+      await tx.entrada_salida.create({
+        data: {
+          reserva_id: reserva.id,
+          fecha_entrada: new Date(),
+          foto_placa_url: fotoPlacaUrl,
+        },
+      });
+    }
+
+    const actualizada = await tx.reservas.update({
+      where: { id: BigInt(id) },
+      data: {
+        foto_placa_url: fotoPlacaUrl,
+        estado: 'en_curso',
+      },
+      include: conDetalle,
+    });
+
+    return formatearReserva(actualizada);
+  });
+}
+
+export async function cambiarEstado(id, estado) {
+  const reservaActualizada = await prisma.$transaction(async (tx) => {
+    const reserva = await tx.reservas.findUnique({
+      where: { id: BigInt(id) },
+      include: {
+        reserva_espacio: { include: { tarifas: true } },
+        entrada_salida: { orderBy: { id: 'desc' } },
+      },
     });
     if (!reserva) throw noEncontrado('Reserva no encontrada');
 
@@ -170,12 +250,33 @@ export async function cambiarEstado(id, estado) {
       throw conflicto(`Una reserva ${reserva.estado} ya no puede cambiar de estado`);
     }
 
-    // Si la reserva se cancela o se completa, liberamos los espacios asociados
-    if (ESTADOS_FINALES.includes(estado)) {
-      const espacioIds = reserva.reserva_espacio
-        .map((re) => re.espacio_id)
-        .filter((espId) => espId !== null);
+    const espacioIds = reserva.reserva_espacio
+      .map((re) => re.espacio_id)
+      .filter((espId) => espId !== null);
 
+    const ahora = new Date();
+    const accesoAbierto = reserva.entrada_salida.find((es) => !es.fecha_salida);
+
+    if (estado === 'en_curso') {
+      if (espacioIds.length > 0) {
+        await tx.espacios.updateMany({
+          where: { id: { in: espacioIds } },
+          data: { estado: 'ocupado' },
+        });
+      }
+      if (!accesoAbierto) {
+        await tx.entrada_salida.create({
+          data: {
+            reserva_id: reserva.id,
+            fecha_entrada: ahora,
+            foto_placa_url: reserva.foto_placa_url ?? null,
+          },
+        });
+      }
+    }
+
+    // Si la reserva se cancela o se completa (salida), liberamos los espacios asociados
+    if (ESTADOS_FINALES.includes(estado)) {
       if (espacioIds.length > 0) {
         await tx.espacios.updateMany({
           where: { id: { in: espacioIds } },
@@ -184,12 +285,70 @@ export async function cambiarEstado(id, estado) {
       }
     }
 
+    // Si se completa (salida del vehículo), calculamos y congelamos el costo_total en entrada_salida
+    if (estado === 'completada') {
+      const baseReservada = reserva.reserva_espacio.reduce(
+        (acc, item) => acc + Number(item.precio_aplicado || 0),
+        0
+      );
+      const fechaIngreso = accesoAbierto?.fecha_entrada
+        ? new Date(accesoAbierto.fecha_entrada)
+        : new Date(reserva.fecha_inicio);
+      const horasTranscurridas = Math.max(
+        1,
+        Math.ceil((ahora.getTime() - fechaIngreso.getTime()) / (1000 * 60 * 60))
+      );
+      const costoPorTiempoReal = reserva.reserva_espacio.reduce((acc, item) => {
+        const tarifaHora = item.tarifas ? Number(item.tarifas.precio_hora) : Number(item.precio_aplicado || 0);
+        return acc + tarifaHora * horasTranscurridas;
+      }, 0);
+
+      const costoTotal = Math.max(baseReservada, costoPorTiempoReal);
+
+      if (accesoAbierto) {
+        await tx.entrada_salida.update({
+          where: { id: accesoAbierto.id },
+          data: {
+            fecha_salida: ahora,
+            costo_total: costoTotal,
+          },
+        });
+      } else {
+        await tx.entrada_salida.create({
+          data: {
+            reserva_id: reserva.id,
+            fecha_entrada: fechaIngreso,
+            fecha_salida: ahora,
+            costo_total: costoTotal,
+            foto_placa_url: reserva.foto_placa_url ?? null,
+          },
+        });
+      }
+    }
+
     const actualizada = await tx.reservas.update({
       where: { id: BigInt(id) },
-      data: { estado },
+      data: {
+        estado,
+        ...(estado === 'completada' ? { fecha_fin: ahora } : {}),
+      },
       include: conDetalle,
     });
 
     return formatearReserva(actualizada);
   });
+
+  // Semana 9: Recibo de salida con el valor cobrado (DESPUÉS del commit, sin await y con .catch()).
+  // Si el servidor de correo falla o tarda, la salida del vehículo ya quedó confirmada en la BD.
+  if (estado === 'completada' && reservaActualizada.usuarios?.correo) {
+    enviarReciboSalida(reservaActualizada.usuarios.correo, reservaActualizada).catch((err) => {
+      console.error('No se pudo enviar el recibo de salida:', err.message || err.code);
+    });
+  }
+
+  return reservaActualizada;
+}
+
+export async function registrarSalida(id) {
+  return cambiarEstado(id, 'completada');
 }

@@ -27,7 +27,8 @@ El proyecto cuenta con una API REST desarrollada en Node.js (ES Modules) utiliza
 | **Espacios (`/api/espacios`)** | ✅ Implementado | Lectura pública con filtros (`estado`, `tipo`); creación, edición y eliminación protegidas con `autenticar` + `permitirRoles('administrador')`. |
 | **Vehículos (`/api/vehiculos`)** | ✅ Implementado | CRUD completo con relación `usuario_id` (`USUARIO 1:N VEHICULO`), `/api/vehiculos/mios` desde JWT, filtros (`tipo`, `placa`, `usuarioId`), paginación y control de propiedad. |
 | **Reservas Transaccionales (`/api/reservas`)** | ✅ Implementado | Creación con `prisma.$transaction`, bloqueo atómico de espacios (`updateMany`), identidad derivada de `req.usuario.id` (nunca del body), `/api/reservas/mias` y paginación con `Promise.all`. |
-| **Pruebas de Rollback y Concurrencia** | ✅ Implementado | Scripts en `experimentos/rollback-reserva.mjs` y `experimentos/carrera-reservas.mjs`. |
+| **Servicios Externos (Correo Ethereal, Multer y API Tasas USD)** | ✅ Implementado | Recibo de salida con el valor cobrado y confirmación vía `nodemailer` + Ethereal después del commit y con `.catch()`, foto de la placa al ingresar con `multer` (`uploads/placas`, errores `415`/`413`/`400`), y tarifas en dólares para extranjeros con `open.er-api.com`, timeout de 3 s y degradación elegante. |
+| **Pruebas de Rollback, Concurrencia y Tercero Lento** | ✅ Implementado | Scripts en `experimentos/rollback-reserva.mjs`, `experimentos/carrera-reservas.mjs` y `experimentos/tercero-lento.mjs`. |
 | **CRUD independiente de Tarifas y Entradas/Salidas** | 🔜 En esquema BD | Tablas y relaciones ya creadas en Supabase y cargadas en el seed; pendientes de exponer sus propios endpoints CRUD dedicados. |
 
 ---
@@ -288,15 +289,20 @@ sistema-gestion-parqueaderos/
 | `GET /api/auth/perfil` | ❌ (`401`) | ✅ | ✅ | Devuelve el perfil de `req.usuario.id` |
 | `POST /api/auth/logout` | ❌ (`401`) | ✅ | ✅ | Cierre de sesión del usuario autenticado |
 | `GET /api/espacios` | ✅ | ✅ | ✅ | Catálogo público de espacios (filtros `estado`, `tipo`) |
+| `GET /api/espacios/tarifas-usd` | ✅ | ✅ | ✅ | Catálogo público de tarifas en COP y USD (API externa con degradación) |
 | `GET /api/espacios/:id` | ✅ | ✅ | ✅ | Detalle público de un espacio |
+| `GET /api/espacios/:id/tarifa-usd` | ✅ | ✅ | ✅ | Tarifa por hora y día en COP y USD para extranjeros (timeout 3 s) |
 | `POST /api/espacios` | ❌ (`401`) | ❌ (`403`) | ✅ | Solo `administrador` puede crear espacios |
 | `PUT /api/espacios/:id` | ❌ (`401`) | ❌ (`403`) | ✅ | Solo `administrador` puede modificar espacios |
 | `DELETE /api/espacios/:id` | ❌ (`401`) | ❌ (`403`) | ✅ | Solo `administrador` puede eliminar espacios libres |
-| `POST /api/reservas` | ❌ (`401`) | ✅ | ✅ | Asigna `usuarioId = req.usuario.id` desde el JWT (`$transaction`) |
+| `POST /api/reservas` | ❌ (`401`) | ✅ | ✅ | Asigna `usuarioId = req.usuario.id` (`$transaction`) + correo Ethereal |
 | `GET /api/reservas/mias` | ❌ (`401`) | ✅ | ✅ | Filtra siempre por `req.usuario.id` (mis reservas) |
 | `GET /api/reservas/:id` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todas)* | Si no es dueño ni `administrador`, responde `404` |
+| `GET /api/reservas/:id/recibo-usd` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todas)* | Valor total de la reserva en COP y USD (degrada si el tercero falla) |
 | `GET /api/reservas` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado global paginado de todas las reservas |
-| `PATCH /api/reservas/:id/estado` | ❌ (`401`) | ❌ (`403`) | ✅ | Cambiar estado (`en_curso`, `completada`, `cancelada`) |
+| `POST /api/reservas/:id/foto-placa` | ❌ (`401`) | ❌ (`403`) | ✅ | Registra ingreso y sube foto de placa con Multer (`uploads/placas`) |
+| `POST /api/reservas/:id/salida` | ❌ (`401`) | ❌ (`403`) | ✅ | Registra salida, calcula `costo_total`, libera espacio y envía recibo SMTP |
+| `PATCH /api/reservas/:id/estado` | ❌ (`401`) | ❌ (`403`) | ✅ | Cambiar estado (`en_curso`, `completada` con recibo SMTP, `cancelada`) |
 | `GET /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Listar todos los usuarios (sin `password`) |
 | `GET /api/usuarios/:id` | ❌ (`401`) | ✅ *(solo sí mismo)* | ✅ *(todos)* | Si un `cliente` pide otro `:id`, responde `403` |
 | `POST /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Crear usuarios (incluyendo rol `administrador`) |
@@ -401,13 +407,37 @@ sistema-gestion-parqueaderos/
 
 ### Variables de entorno
 
-| Variable        | Obligatoria | Descripción                                               |
-| --------------- | ----------- | --------------------------------------------------------- |
-| `DATABASE_URL`  | Sí          | Cadena de conexión a PostgreSQL (Supabase)                |
-| `JWT_SECRET`    | Sí          | Clave secreta para firmar y verificar los tokens JWT      |
-| `JWT_EXPIRA`    | No          | Tiempo de expiración del token JWT (por defecto `4h`)     |
-| `PORT`          | No          | Puerto del servidor (por defecto `3000` o `3600` en `.env`)|
-| `MANTENIMIENTO` | No          | Si vale `true`, la API responde `503` a todas las rutas   |
+| Variable        | Obligatoria | Descripción                                                              |
+| --------------- | ----------- | ------------------------------------------------------------------------ |
+| `DATABASE_URL`  | Sí          | Cadena de conexión a PostgreSQL (Supabase)                               |
+| `JWT_SECRET`    | Sí          | Clave secreta para firmar y verificar los tokens JWT                     |
+| `JWT_EXPIRA`    | No          | Tiempo de expiración del token JWT (por defecto `4h`)                    |
+| `PORT`          | No          | Puerto del servidor (por defecto `3000` o `3600` en `.env`)              |
+| `MANTENIMIENTO` | No          | Si vale `true`, la API responde `503` a todas las rutas                  |
+| `SMTP_HOST`     | Sí (Correo) | Servidor SMTP (`smtp.ethereal.email` en desarrollo)                      |
+| `SMTP_PORT`     | Sí (Correo) | Puerto SMTP (`587` en Ethereal)                                          |
+| `SMTP_USER`     | Sí (Correo) | Usuario generado en Ethereal (vacío en `.env.example`)                   |
+| `SMTP_PASS`     | Sí (Correo) | Contraseña generada en Ethereal (vacía en `.env.example`)                |
+| `TASAS_API_URL` | No          | URL de la API externa de tasas USD/COP (`https://open.er-api.com/v6/latest/USD`) |
+
+---
+
+## 🌐 Servicios Externos Integrados (Semana 9)
+
+Siguiendo la regla de oro de servicios externos (**adentro de `$transaction` solo la base de datos; después del commit lo que sale al mundo, sin `await` y con `.catch()`; nunca una credencial en el código**), el dominio de **Parqueaderos** integra tres servicios externos:
+
+1. **Correo transaccional con Nodemailer + Ethereal (`src/services/email.service.js`)**:
+   - **Recibo de salida con el valor cobrado (`enviarReciboSalida`)**: Cuando el administrador registra la salida del vehículo (`POST /api/reservas/:id/salida` o `PATCH /api/reservas/:id/estado` con `{"estado": "completada"}`), primero se confirma la transacción en PostgreSQL (liberación del espacio y cálculo de `costo_total` en `entrada_salida`), y **después del commit** se dispara el correo sin `await` y con `.catch()`. En la consola se imprime la URL de vista previa de Ethereal.
+   - **Confirmación de reserva (`enviarConfirmacionReserva`)**: Al crear una reserva (`POST /api/reservas`), tras el commit de `$transaction`, envía el resumen de los espacios reservados sin bloquear ni tumbar la operación si el servidor SMTP falla.
+2. **Subida de foto de la placa al ingresar con Multer (`src/middlewares/subirImagen.js`)**:
+   - Endpoint `POST /api/reservas/:id/foto-placa` (`multipart/form-data`, campo `imagen`, solo `administrador`).
+   - Los middlewares de autenticación, rol y validación de `:id` corren **antes** de Multer.
+   - Los archivos se guardan en `uploads/placas/` (ignorado en `.gitignore`) con nombre seguro `crypto.randomUUID() + extensión`, límite de **2 MB** y filtro MIME (`image/jpeg`, `image/png`, `image/webp`).
+   - Se sirven como estáticos en `/imagenes/placas/<uuid>.<ext>` y en la base de datos solo se almacena la ruta (`foto_placa_url`).
+   - En `src/middlewares/errores.js` los errores de subida responden con códigos de cliente: `415` (tipo no permitido), `413` (`LIMIT_FILE_SIZE` > 2 MB) y `400` (`LIMIT_UNEXPECTED_FILE`).
+3. **API de terceros — Tasa de cambio USD para tarifas a extranjeros (`src/services/tasas.service.js`)**:
+   - Endpoints `GET /api/espacios/:id/tarifa-usd`, `GET /api/espacios/tarifas-usd` y `GET /api/reservas/:id/recibo-usd`.
+   - Consulta `open.er-api.com` con `AbortSignal.timeout(3000)` (máximo 3 segundos), verifica la estructura de la respuesta (`typeof tasaCop === 'number'`) y aplica **degradación elegante**: si el tercero falla o tarda más de 3 s, responde `200 OK` con los precios en COP y `usd: null, tasa: null, fuente: "no-disponible"`, nunca `500`.
 
 ---
 

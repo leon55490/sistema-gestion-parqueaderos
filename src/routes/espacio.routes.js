@@ -1,6 +1,6 @@
 // src/routes/espacio.routes.js
 // Mapa de URLs: qué método+ruta ejecuta qué controller.
-// Consultar espacios es público; crear, actualizar y eliminar requiere rol 'administrador'.
+// Consultar espacios y tarifas es público; crear, actualizar y eliminar requiere rol 'administrador'.
 
 import { Router } from 'express';
 import { body, param, query } from 'express-validator';
@@ -35,11 +35,22 @@ router.get(
   controlador.listar
 );
 
+// Semana 9 (Plus API de terceros): catálogo público de tarifas en COP y USD para extranjeros (va ANTES de /:id)
+router.get('/tarifas-usd', controlador.listarTarifasUsd);
+
 router.get(
   '/:id',
   [param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo')],
   validar,
   controlador.obtener
+);
+
+// Semana 9 (Plus API de terceros): tarifa en dólares de un espacio específico (público, igual que en CampusEats)
+router.get(
+  '/:id/tarifa-usd',
+  [param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo')],
+  validar,
+  controlador.tarifaUsd
 );
 
 // Gestionar espacios (crear, actualizar, eliminar): Solo administrador autenticado

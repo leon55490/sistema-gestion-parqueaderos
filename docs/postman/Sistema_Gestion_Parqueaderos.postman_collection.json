@@ -1,12 +1,12 @@
 {
   "info": {
-    "name": "Sistema de Gestión de Parqueaderos — Autenticación JWT, Roles y Transacciones",
+    "name": "Sistema de Gestión de Parqueaderos — JWT, Transacciones y Servicios Externos",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "base_url",
-      "value": "http://localhost:3000",
+      "value": "http://localhost:3600",
       "type": "string"
     },
     {
@@ -355,6 +355,149 @@
               "raw": "{\n  \"nombre\": \"Operador Nocturno\",\n  \"correo\": \"operador@parqueadero.com\",\n  \"password\": \"admin123\",\n  \"rol\": \"administrador\"\n}"
             },
             "url": "{{base_url}}/api/usuarios"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Servicios externos",
+      "item": [
+        {
+          "name": "Crear reserva (transacción + correo de confirmación en Ethereal)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehiculoId\": 1,\n  \"items\": [\n    { \"espacioId\": 1, \"horas\": 2 }\n  ]\n}"
+            },
+            "url": "{{base_url}}/api/reservas"
+          }
+        },
+        {
+          "name": "Subir foto de la placa al ingresar (Solo administrador - form-data)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "imagen",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/reservas/1/foto-placa"
+          }
+        },
+        {
+          "name": "Registrar salida y enviar recibo con valor cobrado (Ethereal)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/reservas/1/salida"
+          }
+        },
+        {
+          "name": "Tarifa de espacio en dólares para extranjeros (API de tasas)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/espacios/1/tarifa-usd"
+          }
+        },
+        {
+          "name": "Catálogo de tarifas en COP y USD para extranjeros (API de tasas)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/espacios/tarifas-usd"
+          }
+        },
+        {
+          "name": "Recibo de reserva en dólares (Dueño o administrador)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/reservas/1/recibo-usd"
+          }
+        },
+        {
+          "name": "Error 415 - Subir PDF no permitido en foto-placa",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "imagen",
+                  "type": "file",
+                  "src": "",
+                  "description": "Adjunta un archivo .pdf para verificar el rechazo 415"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/reservas/1/foto-placa"
+          }
+        },
+        {
+          "name": "Error 413 - Imagen mayor a 2 MB en foto-placa",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "imagen",
+                  "type": "file",
+                  "src": "",
+                  "description": "Adjunta una foto > 2 MB para verificar el rechazo 413"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/reservas/1/foto-placa"
+          }
+        },
+        {
+          "name": "Error 400 - Campo equivocado en form-data (foto en vez de imagen)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "foto",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/reservas/1/foto-placa"
+          }
+        },
+        {
+          "name": "Error 403 - Cliente Carlos intenta subir foto de placa",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "imagen",
+                  "type": "file",
+                  "src": "",
+                  "description": "Inicia sesión primero con Carlos (rol cliente) para verificar el 403"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/reservas/1/foto-placa"
           }
         }
       ]

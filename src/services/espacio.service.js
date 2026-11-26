@@ -41,6 +41,31 @@ export async function obtenerPorId(id) {
   return formatearEspacio(espacio);
 }
 
+export async function obtenerTarifaPorTipo(tipo) {
+  const tarifa = await prisma.tarifas.findFirst({
+    where: { tipo_vehiculo: tipo },
+  });
+  if (!tarifa) return null;
+  return {
+    ...tarifa,
+    id: Number(tarifa.id),
+    precio_hora: Number(tarifa.precio_hora),
+    precio_dia: Number(tarifa.precio_dia),
+  };
+}
+
+export async function obtenerTodasLasTarifas() {
+  const tarifas = await prisma.tarifas.findMany({
+    orderBy: { id: 'asc' },
+  });
+  return tarifas.map((t) => ({
+    ...t,
+    id: Number(t.id),
+    precio_hora: Number(t.precio_hora),
+    precio_dia: Number(t.precio_dia),
+  }));
+}
+
 export async function crear(datos) {
   if (!datos.numero || datos.numero.trim() === '' || !datos.tipo || !datos.ubicacion || datos.ubicacion.trim() === '') {
     throw datosInvalidos('Faltan campos obligatorios o están vacíos');

@@ -1,5 +1,6 @@
 // src/controllers/reserva.controller.js — traduce HTTP ↔ negocio (mismo patrón de CampusEats)
 import * as servicio from '../services/reserva.service.js';
+import { precioEnDolares } from '../services/tasas.service.js';
 
 export async function crear(req, res, next) {
   try {
@@ -54,6 +55,46 @@ export async function obtener(req, res, next) {
     res.json(reserva);
   } catch (error) {
     next(error); // el 404 lo lanza el service
+  }
+}
+
+export async function subirFotoPlaca(req, res, next) {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Adjunta un archivo en el campo "imagen"' });
+    }
+    // Guardamos la RUTA pública en la BD, nunca los bytes del archivo dentro de la BD
+    const reserva = await servicio.registrarFotoPlacaIngreso(
+      Number(req.params.id),
+      `/imagenes/placas/${req.file.filename}`
+    );
+    res.json(reserva);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function registrarSalida(req, res, next) {
+  try {
+    const reserva = await servicio.registrarSalida(Number(req.params.id));
+    res.json(reserva);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function reciboUsd(req, res, next) {
+  try {
+    const reserva = await servicio.obtenerReserva(Number(req.params.id), req.usuario);
+    const conversion = await precioEnDolares(reserva.total); // nunca lanza: degrada con elegancia
+    res.json({
+      reservaId: reserva.id,
+      estado: reserva.estado,
+      placa: reserva.vehiculos?.placa ?? null,
+      ...conversion,
+    });
+  } catch (error) {
+    next(error);
   }
 }
 

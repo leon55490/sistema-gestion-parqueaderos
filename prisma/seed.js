@@ -6,11 +6,107 @@ import { prisma } from '../src/db.js';
 async function main() {
   console.log('Iniciando carga de datos semilla (seed) con upsert...');
 
-  // Asegurar índices UNIQUE en PostgreSQL para que ON CONFLICT (upsert) funcione sin duplicar filas
-  await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "usuarios_correo_key" ON "usuarios"("correo")');
-  await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "espacios_numero_key" ON "espacios"("numero")');
-  await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "vehiculos_placa_key" ON "vehiculos"("placa")');
-  await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "tarifas_tipo_vehiculo_key" ON "tarifas"("tipo_vehiculo")');
+  // Sincronizar de forma idempotente los ENUMs, tipos INTEGER y columnas nuevas en Supabase
+  const sentenciasEsquema = [
+    `DO $$ BEGIN
+      CREATE TYPE "rol_usuario" AS ENUM ('cliente', 'administrador');
+    EXCEPTION WHEN duplicate_object THEN null; END $$;`,
+
+    `DO $$ BEGIN
+      CREATE TYPE "estado_espacio" AS ENUM ('libre', 'ocupado', 'reservado', 'mantenimiento');
+    EXCEPTION WHEN duplicate_object THEN null; END $$;`,
+
+    `DO $$ BEGIN
+      CREATE TYPE "estado_reserva" AS ENUM ('activa', 'en_curso', 'completada', 'cancelada');
+    EXCEPTION WHEN duplicate_object THEN null; END $$;`,
+
+    `DO $$ BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'usuarios' AND column_name = 'rol' AND udt_name <> 'rol_usuario'
+      ) THEN
+        ALTER TABLE "usuarios" ALTER COLUMN "rol" DROP DEFAULT;
+        ALTER TABLE "usuarios"
+          ALTER COLUMN "rol" TYPE "rol_usuario"
+          USING (
+            CASE
+              WHEN LOWER("rol"::text) IN ('administrador', 'admin') THEN 'administrador'::"rol_usuario"
+              ELSE 'cliente'::"rol_usuario"
+            END
+          );
+        ALTER TABLE "usuarios" ALTER COLUMN "rol" SET DEFAULT 'cliente'::"rol_usuario";
+      END IF;
+    END $$;`,
+
+    `DO $$ BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'espacios' AND column_name = 'estado' AND udt_name <> 'estado_espacio'
+      ) THEN
+        ALTER TABLE "espacios" ALTER COLUMN "estado" DROP DEFAULT;
+        ALTER TABLE "espacios"
+          ALTER COLUMN "estado" TYPE "estado_espacio"
+          USING (
+            CASE
+              WHEN LOWER("estado"::text) IN ('libre', 'ocupado', 'reservado', 'mantenimiento')
+                THEN LOWER("estado"::text)::"estado_espacio"
+              ELSE 'libre'::"estado_espacio"
+            END
+          );
+        ALTER TABLE "espacios" ALTER COLUMN "estado" SET DEFAULT 'libre'::"estado_espacio";
+      END IF;
+    END $$;`,
+
+    `DO $$ BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'reservas' AND column_name = 'estado' AND udt_name <> 'estado_reserva'
+      ) THEN
+        ALTER TABLE "reservas" ALTER COLUMN "estado" DROP DEFAULT;
+        ALTER TABLE "reservas"
+          ALTER COLUMN "estado" TYPE "estado_reserva"
+          USING (
+            CASE
+              WHEN LOWER("estado"::text) IN ('activa', 'en_curso', 'completada', 'cancelada')
+                THEN LOWER("estado"::text)::"estado_reserva"
+              ELSE 'activa'::"estado_reserva"
+            END
+          );
+        ALTER TABLE "reservas" ALTER COLUMN "estado" SET DEFAULT 'activa'::"estado_reserva";
+      END IF;
+    END $$;`,
+
+    `ALTER TABLE "tarifas"
+      ALTER COLUMN "precio_hora" TYPE INTEGER USING ROUND("precio_hora"::numeric)::INTEGER,
+      ALTER COLUMN "precio_dia" TYPE INTEGER USING ROUND("precio_dia"::numeric)::INTEGER;`,
+
+    `ALTER TABLE "reserva_espacio"
+      ALTER COLUMN "precio_aplicado" TYPE INTEGER USING ROUND("precio_aplicado"::numeric)::INTEGER,
+      ALTER COLUMN "fecha_reserva" SET DEFAULT CURRENT_TIMESTAMP;`,
+
+    `ALTER TABLE "entrada_salida"
+      ALTER COLUMN "costo_total" TYPE INTEGER USING ROUND("costo_total"::numeric)::INTEGER,
+      ALTER COLUMN "fecha_entrada" SET DEFAULT CURRENT_TIMESTAMP;`,
+
+    `ALTER TABLE "vehiculos" ADD COLUMN IF NOT EXISTS "usuario_id" BIGINT;`,
+
+    `DO $$ BEGIN
+      ALTER TABLE "vehiculos" ADD CONSTRAINT "vehiculos_usuario_id_fkey"
+        FOREIGN KEY ("usuario_id") REFERENCES "usuarios"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+    EXCEPTION WHEN duplicate_object THEN null; END $$;`,
+
+    `ALTER TABLE "reservas" ADD COLUMN IF NOT EXISTS "foto_placa_url" TEXT;`,
+    `ALTER TABLE "entrada_salida" ADD COLUMN IF NOT EXISTS "foto_placa_url" TEXT;`,
+
+    `CREATE UNIQUE INDEX IF NOT EXISTS "usuarios_correo_key" ON "usuarios"("correo");`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "espacios_numero_key" ON "espacios"("numero");`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "vehiculos_placa_key" ON "vehiculos"("placa");`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "tarifas_tipo_vehiculo_key" ON "tarifas"("tipo_vehiculo");`,
+  ];
+
+  for (const sql of sentenciasEsquema) {
+    await prisma.$executeRawUnsafe(sql);
+  }
 
   const hashAdmin = await bcrypt.hash('admin123', 10);
   const hashCliente = await bcrypt.hash('cliente123', 10);
