@@ -97,6 +97,8 @@ async function main() {
 
     `ALTER TABLE "reservas" ADD COLUMN IF NOT EXISTS "foto_placa_url" TEXT;`,
     `ALTER TABLE "entrada_salida" ADD COLUMN IF NOT EXISTS "foto_placa_url" TEXT;`,
+    `ALTER TABLE "reservas" ADD COLUMN IF NOT EXISTS "pago_ref" TEXT;`,
+    `ALTER TABLE "entrada_salida" ADD COLUMN IF NOT EXISTS "pago_ref" TEXT;`,
 
     `CREATE UNIQUE INDEX IF NOT EXISTS "usuarios_correo_key" ON "usuarios"("correo");`,
     `CREATE UNIQUE INDEX IF NOT EXISTS "espacios_numero_key" ON "espacios"("numero");`,

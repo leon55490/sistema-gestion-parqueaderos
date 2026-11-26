@@ -41,6 +41,7 @@ model entrada_salida {
   fecha_entrada  DateTime  @default(now()) @db.Timestamptz(6)
   fecha_salida   DateTime? @db.Timestamptz(6)
   costo_total    Int?
+  pago_ref       String?
   foto_placa_url String?
   reservas       reservas  @relation(fields: [reserva_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
@@ -80,6 +81,7 @@ model reservas {
   fecha_fin       DateTime?         @db.Timestamptz(6)
   estado          estado_reserva    @default(activa)
   foto_placa_url  String?
+  pago_ref        String?
   entrada_salida  entrada_salida[]
   reserva_espacio reserva_espacio[]
   usuarios        usuarios          @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)

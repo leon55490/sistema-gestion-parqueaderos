@@ -1,0 +1,19 @@
+{
+  "name": "parqueaderos-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js"
+  },
+  "dependencies": {
+    "dotenv": "18.0.8",
+    "express": "^5.2.1",
+    "http-proxy-middleware": "^4.2.1",
+    "morgan": "^1.12.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}

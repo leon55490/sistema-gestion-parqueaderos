@@ -10,7 +10,7 @@ El sistema busca evitar conflictos de reservas y calcular correctamente el costo
 
 ---
 
-## 🚀 API REST (Express + Prisma 7 + Supabase)
+## �xa� API REST (Express + Prisma 7 + Supabase)
 
 El proyecto cuenta con una API REST desarrollada en Node.js (ES Modules) utilizando **Express 5**, estructurada bajo una arquitectura de tres capas, con persistencia en **PostgreSQL (Supabase)** a través de **Prisma 7**.
 
@@ -20,41 +20,42 @@ El proyecto cuenta con una API REST desarrollada en Node.js (ES Modules) utiliza
 
 | Módulo / Funcionalidad | Estado | Detalle de Implementación |
 | --- | --- | --- |
-| **Base de Datos y Esquema Prisma** | ✅ Implementado | 7 modelos en `prisma/schema.prisma`, migración SQL documentada en `prisma/migrations/` y restricciones `@unique` en Supabase. |
-| **Seed Idempotente (`upsert`)** | ✅ Implementado | `prisma/seed.js` carga usuarios, espacios, tarifas y vehículos usando `upsert` (`ON CONFLICT DO UPDATE`), ejecutable múltiples veces sin duplicar datos. |
-| **Autenticación JWT y Bcrypt (`/api/auth`)** | ✅ Implementado | Registro y login con contraseñas hasheadas con `bcrypt`, tokens firmados con `jsonwebtoken` (`JWT_SECRET`, `JWT_EXPIRA`) y middlewares `autenticar` y `permitirRoles`. |
-| **Usuarios (`/api/usuarios`)** | ✅ Implementado | Listado general y creación de usuarios (solo `administrador`) y consulta por ID (`Dueño o administrador`) usando `select` explícito para nunca exponer `password`. |
-| **Espacios (`/api/espacios`)** | ✅ Implementado | Lectura pública con filtros (`estado`, `tipo`); creación, edición y eliminación protegidas con `autenticar` + `permitirRoles('administrador')`. |
-| **Vehículos (`/api/vehiculos`)** | ✅ Implementado | CRUD completo con relación `usuario_id` (`USUARIO 1:N VEHICULO`), `/api/vehiculos/mios` desde JWT, filtros (`tipo`, `placa`, `usuarioId`), paginación y control de propiedad. |
-| **Reservas Transaccionales (`/api/reservas`)** | ✅ Implementado | Creación con `prisma.$transaction`, bloqueo atómico de espacios (`updateMany`), identidad derivada de `req.usuario.id` (nunca del body), `/api/reservas/mias` y paginación con `Promise.all`. |
-| **Servicios Externos (Correo Ethereal, Multer y API Tasas USD)** | ✅ Implementado | Recibo de salida con el valor cobrado y confirmación vía `nodemailer` + Ethereal después del commit y con `.catch()`, foto de la placa al ingresar con `multer` (`uploads/placas`, errores `415`/`413`/`400`), y tarifas en dólares para extranjeros con `open.er-api.com`, timeout de 3 s y degradación elegante. |
-| **Tiempo Real con Socket.IO (`/cliente.html` y `/admin.html`)** | ✅ Implementado | Autenticación JWT en el handshake (`io.use`), salas decididas en el servidor (`usuario:<id>` y `operadores`, nunca `io.emit`), eventos `celda:libre`, `vehiculo:saliendo` y `reserva:estado` después del commit, y paneles en `public/` que arrancan desde REST. |
-| **Pruebas de Rollback, Concurrencia y Tercero Lento** | ✅ Implementado | Scripts en `experimentos/rollback-reserva.mjs`, `experimentos/carrera-reservas.mjs` y `experimentos/tercero-lento.mjs`. |
-| **CRUD independiente de Tarifas y Entradas/Salidas** | 🔜 En esquema BD | Tablas y relaciones ya creadas en Supabase y cargadas en el seed; pendientes de exponer sus propios endpoints CRUD dedicados. |
+| **Base de Datos y Esquema Prisma** | �S& Implementado | 7 modelos en `prisma/schema.prisma`, migración SQL documentada en `prisma/migrations/` y restricciones `@unique` en Supabase. |
+| **Seed Idempotente (`upsert`)** | �S& Implementado | `prisma/seed.js` carga usuarios, espacios, tarifas y vehículos usando `upsert` (`ON CONFLICT DO UPDATE`), ejecutable múltiples veces sin duplicar datos. |
+| **Autenticación JWT y Bcrypt (`/api/auth`)** | �S& Implementado | Registro y login con contraseñas hasheadas con `bcrypt`, tokens firmados con `jsonwebtoken` (`JWT_SECRET`, `JWT_EXPIRA`) y middlewares `autenticar` y `permitirRoles`. |
+| **Usuarios (`/api/usuarios`)** | �S& Implementado | Listado general y creación de usuarios (solo `administrador`) y consulta por ID (`Dueño o administrador`) usando `select` explícito para nunca exponer `password`. |
+| **Espacios (`/api/espacios`)** | �S& Implementado | Lectura pública con filtros (`estado`, `tipo`); creación, edición y eliminación protegidas con `autenticar` + `permitirRoles('administrador')`. |
+| **Vehículos (`/api/vehiculos`)** | �S& Implementado | CRUD completo con relación `usuario_id` (`USUARIO 1:N VEHICULO`), `/api/vehiculos/mios` desde JWT, filtros (`tipo`, `placa`, `usuarioId`), paginación y control de propiedad. |
+| **Reservas Transaccionales (`/api/reservas`)** | �S& Implementado | Creación con `prisma.$transaction`, bloqueo atómico de espacios (`updateMany`), identidad derivada de `req.usuario.id` (nunca del body), `/api/reservas/mias` y paginación con `Promise.all`. |
+| **Servicios Externos (Correo Ethereal, Multer y API Tasas USD)** | �S& Implementado | Recibo de salida con el valor cobrado y confirmación vía `nodemailer` + Ethereal después del commit y con `.catch()`, foto de la placa al ingresar con `multer` (`uploads/placas`, errores `415`/`413`/`400`), y tarifas en dólares para extranjeros con `open.er-api.com`, timeout de 3 s y degradación elegante. |
+| **Tiempo Real con Socket.IO (`/cliente.html` y `/admin.html`)** | �S& Implementado | Autenticación JWT en el handshake (`io.use`), salas decididas en el servidor (`usuario:<id>` y `operadores`, nunca `io.emit`), eventos `celda:libre`, `vehiculo:saliendo` y `reserva:estado` después del commit, y paneles en `public/` que arrancan desde REST. |
+| **Arquitectura de Microservicios y API Gateway (Semana 11)** | �S& Implementado | `gateway` (`:3600`), `core` (`:3601`), `notificaciones` (`:3602`) y `pagos` de salida (`:3603`), comunicados con `x-servicio-token` y timeouts, `/salud` distribuido (`Promise.allSettled`), upgrade WebSocket en el gateway y compensación Saga (`reembolsar`). |
+| **Pruebas de Rollback, Concurrencia y Tercero Lento** | �S& Implementado | Scripts en `experimentos/rollback-reserva.mjs`, `experimentos/carrera-reservas.mjs` y `experimentos/tercero-lento.mjs`. |
+| **CRUD independiente de Tarifas y Entradas/Salidas** | �xS En esquema BD | Tablas y relaciones ya creadas en Supabase y cargadas en el seed; pendientes de exponer sus propios endpoints CRUD dedicados. |
 
 ---
 
-## 🗄️ Modelo de Base de Datos y Relaciones (1:1, 1:N y N:M)
+## �x️ Modelo de Base de Datos y Relaciones (1:1, 1:N y N:M)
 
 El esquema relacional en PostgreSQL (Supabase) está definido en [`prisma/schema.prisma`](prisma/schema.prisma) y su traducción exacta a SQL se encuentra en [`prisma/migrations/20261022000000_esquema_parqueadero/migration.sql`](prisma/migrations/20261022000000_esquema_parqueadero/migration.sql).
 
 ### 1. Relaciones `1:N` (Uno a Muchos)
 
-- **`USUARIO` (1) ──< `RESERVA` (N)**: Un usuario puede realizar muchas reservas, pero cada reserva pertenece a un único usuario.
+- **`USUARIO` (1) ����< `RESERVA` (N)**: Un usuario puede realizar muchas reservas, pero cada reserva pertenece a un único usuario.
   - **En Prisma**: En el modelo `usuarios` se declara `reservas reservas[]` y en `reservas` se declara `usuario_id BigInt?` junto con `usuarios @relation(fields: [usuario_id], references: [id])`.
   - **¿Dónde vive en el SQL?**: Vive en la tabla del lado **"Muchos" (`reservas`)** mediante la columna `usuario_id` y su restricción `FOREIGN KEY`:
     ```sql
     ALTER TABLE "reservas" ADD CONSTRAINT "reservas_usuario_id_fkey"
         FOREIGN KEY ("usuario_id") REFERENCES "usuarios"("id");
     ```
-- **`VEHICULO` (1) ──< `RESERVA` (N)**: Un vehículo puede estar asociado a múltiples reservas en distintas fechas, pero cada reserva se asocia a un vehículo específico.
+- **`VEHICULO` (1) ����< `RESERVA` (N)**: Un vehículo puede estar asociado a múltiples reservas en distintas fechas, pero cada reserva se asocia a un vehículo específico.
   - **¿Dónde vive en el SQL?**: En la tabla `reservas` mediante la llave foránea `vehiculo_id` que apunta a `vehiculos(id)`.
-- **`USUARIO` (1) ──< `VEHICULO` (N)**: Un usuario puede registrar varios vehículos a su nombre.
+- **`USUARIO` (1) ����< `VEHICULO` (N)**: Un usuario puede registrar varios vehículos a su nombre.
   - **¿Dónde vive en el SQL?**: En la tabla `vehiculos` mediante la llave foránea `usuario_id` que apunta a `usuarios(id)`.
 
 ### 2. Relación `N:M` (Muchos a Muchos con Tabla Intermedia Explícita)
 
-- **`RESERVA` (N) >──< `ESPACIO` (M)** *(y `TARIFA`)* a través de **`RESERVA_ESPACIO`**:
+- **`RESERVA` (N) >����< `ESPACIO` (M)** *(y `TARIFA`)* a través de **`RESERVA_ESPACIO`**:
   - **Por qué es `N:M`**: Una misma reserva puede incluir uno o varios espacios de parqueo, y un mismo espacio de parqueo puede ser reservado muchas veces a lo largo del tiempo en distintas reservas.
   - **Por qué usa tabla intermedia explícita (`reserva_espacio`)**: Además de enlazar la reserva con el espacio, la relación necesita guardar datos propios del momento en que se reservó: qué tarifa se aplicó (`tarifa_id`), el **precio congelado** (`precio_aplicado`) y la fecha de asignación (`fecha_reserva`). Si mañana sube el precio de la tarifa general, las reservas históricas conservan su `precio_aplicado` intacto.
   - **¿Dónde vive en el SQL?**: Vive en la tabla intermedia **`reserva_espacio`**, que descompone la relación `N:M` en relaciones `1:N` mediante tres llaves foráneas (`FOREIGN KEY`):
@@ -71,13 +72,13 @@ El esquema relacional en PostgreSQL (Supabase) está definido en [`prisma/schema
 
 ### 3. Relación `1:1` (Uno a Uno)
 
-- **`RESERVA` (1) ── (0..1) `ENTRADA_SALIDA`**:
+- **`RESERVA` (1) ���� (0..1) `ENTRADA_SALIDA`**:
   - Cada reserva registra su evento físico de ingreso y salida del vehículo en la tabla `entrada_salida` (`fecha_entrada`, `fecha_salida` y `costo_total`).
   - **¿Dónde vive en el SQL?**: En la tabla `entrada_salida` a través de la llave foránea `reserva_id` que referencia a `reservas(id)`.
 
 ---
 
-## 🌱 Seed Idempotente (`prisma/seed.js`)
+## �xR� Seed Idempotente (`prisma/seed.js`)
 
 El archivo [`prisma/seed.js`](prisma/seed.js) puebla la base de datos con los datos iniciales de prueba (**3 usuarios, 6 espacios, 3 tarifas y 3 vehículos**) y se puede ejecutar **muchas veces seguidas sin duplicar información**:
 
@@ -126,7 +127,7 @@ El archivo [`prisma/seed.js`](prisma/seed.js) puebla la base de datos con los da
 
 ---
 
-## 🔒 Transacciones (`$transaction`), Rollback, Concurrencia y Consultas Eficientes
+## �x Transacciones (`$transaction`), Rollback, Concurrencia y Consultas Eficientes
 
 ### 1. Creación de Reserva con `$transaction` y Rollback Automático
 
@@ -185,8 +186,8 @@ En [`src/services/reserva.service.js`](src/services/reserva.service.js), el endp
    };
    ```
 2. **Cálculo de desplazamiento (`skip` y `take`)**:
-   - `skip: (pagina - 1) * porPagina` → Calcula cuántos registros saltar en PostgreSQL (`OFFSET`). Por ejemplo, en la `pagina = 2` con `porPagina = 5`, salta los primeros `(2 - 1) * 5 = 5` registros.
-   - `take: porPagina` → Indica cuántos registros traer en esa página (`LIMIT`).
+   - `skip: (pagina - 1) * porPagina` �  Calcula cuántos registros saltar en PostgreSQL (`OFFSET`). Por ejemplo, en la `pagina = 2` con `porPagina = 5`, salta los primeros `(2 - 1) * 5 = 5` registros.
+   - `take: porPagina` �  Indica cuántos registros traer en esa página (`LIMIT`).
 3. **Dos consultas en paralelo con `Promise.all`**:
    Para armar la respuesta paginada se necesitan tanto los registros de la página actual (`findMany`) como el total global de registros que cumplen el filtro (`count`). Como son dos consultas independientes, se disparan al mismo tiempo con `Promise.all`:
    ```js
@@ -217,7 +218,7 @@ En [`src/services/reserva.service.js`](src/services/reserva.service.js), el endp
 
 ---
 
-## 🛠️ Tecnologías y Arquitectura de Capas
+## �x:�️ Tecnologías y Arquitectura de Capas
 
 | Herramienta | Versión | Uso |
 | --- | --- | --- |
@@ -236,27 +237,27 @@ En [`src/services/reserva.service.js`](src/services/reserva.service.js), el endp
 
 ```text
 sistema-gestion-parqueaderos/
-├── docs/                        # Diagramas UML, BPMN y colección Postman
-├── experimentos/
-│   ├── carrera-reservas.mjs     # Prueba de concurrencia: 20 reservas simultáneas al mismo espacio
-│   └── rollback-reserva.mjs     # Prueba de atomicidad ($transaction): rollback ante fallo parcial
-├── prisma/
-│   ├── migrations/              # SQL del esquema (CREATE TABLE, UNIQUE INDEX y FOREIGN KEY 1-N / N-M)
-│   ├── schema.prisma            # Esquema de modelos de PostgreSQL (Supabase)
-│   └── seed.js                  # Script idempotente con upsert (usuarios, espacios, tarifas, vehículos)
-├── src/
-│   ├── controllers/             # Capa de presentación HTTP (auth, usuario, espacio, reserva)
-│   ├── generated/prisma/        # Cliente de Prisma autogenerado (ignorado en git)
-│   ├── middlewares/             # Middlewares (auth, apiKey, errores, mantenimiento, validar)
-│   ├── routes/                  # Definición de endpoints y reglas de express-validator
-│   ├── services/                # Lógica de negocio y consultas con Prisma
-│   ├── app.js                   # Configuración de Express, CORS, middlewares globales y rutas
-│   ├── db.js                    # Instancia única de PrismaClient con @prisma/adapter-pg
-│   ├── errores.js               # Clase ErrorHttp y helpers (400, 401, 403, 404, 409)
-│   └── server.js                # Punto de entrada del servidor HTTP
-├── .env                         # Variables de entorno (ignorado por git)
-├── package.json
-└── prisma.config.js             # Configuración de Prisma 7 (schema, migrations y seed)
+�S���� docs/                        # Diagramas UML, BPMN y colección Postman
+�S���� experimentos/
+�   �S���� carrera-reservas.mjs     # Prueba de concurrencia: 20 reservas simultáneas al mismo espacio
+�   ����� rollback-reserva.mjs     # Prueba de atomicidad ($transaction): rollback ante fallo parcial
+�S���� prisma/
+�   �S���� migrations/              # SQL del esquema (CREATE TABLE, UNIQUE INDEX y FOREIGN KEY 1-N / N-M)
+�   �S���� schema.prisma            # Esquema de modelos de PostgreSQL (Supabase)
+�   ����� seed.js                  # Script idempotente con upsert (usuarios, espacios, tarifas, vehículos)
+�S���� src/
+�   �S���� controllers/             # Capa de presentación HTTP (auth, usuario, espacio, reserva)
+�   �S���� generated/prisma/        # Cliente de Prisma autogenerado (ignorado en git)
+�   �S���� middlewares/             # Middlewares (auth, apiKey, errores, mantenimiento, validar)
+�   �S���� routes/                  # Definición de endpoints y reglas de express-validator
+�   �S���� services/                # Lógica de negocio y consultas con Prisma
+�   �S���� app.js                   # Configuración de Express, CORS, middlewares globales y rutas
+�   �S���� db.js                    # Instancia única de PrismaClient con @prisma/adapter-pg
+�   �S���� errores.js               # Clase ErrorHttp y helpers (400, 401, 403, 404, 409)
+�   ����� server.js                # Punto de entrada del servidor HTTP
+�S���� .env                         # Variables de entorno (ignorado por git)
+�S���� package.json
+����� prisma.config.js             # Configuración de Prisma 7 (schema, migrations y seed)
 ```
 
 ### Middlewares Implementados
@@ -271,7 +272,7 @@ sistema-gestion-parqueaderos/
 
 ---
 
-## 🔐 Política de Acceso (Endpoint × Rol) y Regla de Oro de Identidad
+## �x� Política de Acceso (Endpoint � Rol) y Regla de Oro de Identidad
 
 ### Regla de Oro ("Mis Cosas")
 
@@ -280,43 +281,43 @@ sistema-gestion-parqueaderos/
 > - En `GET /api/reservas/mias`, la consulta filtra exclusivamente por `where: { usuario_id: BigInt(req.usuario.id) }`.
 > - En `GET /api/reservas/:id`, si quien consulta tiene rol `cliente` y la reserva pertenece a otro usuario (`reserva.usuario_id !== req.usuario.id`), el servicio lanza `404 No Encontrado` para no filtrar la existencia de reservas ajenas.
 
-### Tabla de Política de Acceso (Endpoint × Rol)
+### Tabla de Política de Acceso (Endpoint � Rol)
 
 | Método y Ruta | `Público` (sin token) | `cliente` (token) | `administrador` (token) | Regla / Observación |
 | --- | :---: | :---: | :---: | --- |
-| `GET /` | ✅ | ✅ | ✅ | Estado general de la API |
-| `POST /api/auth/registro` | ✅ | ✅ | ✅ | Crea cuenta con hash `bcrypt` y rol fijo `cliente` |
-| `POST /api/auth/login` | ✅ | ✅ | ✅ | Verifica con `bcrypt.compare` y emite JWT firmado (`4h`) |
-| `GET /api/auth/perfil` | ❌ (`401`) | ✅ | ✅ | Devuelve el perfil de `req.usuario.id` |
-| `POST /api/auth/logout` | ❌ (`401`) | ✅ | ✅ | Cierre de sesión del usuario autenticado |
-| `GET /api/espacios` | ✅ | ✅ | ✅ | Catálogo público de espacios (filtros `estado`, `tipo`) |
-| `GET /api/espacios/tarifas-usd` | ✅ | ✅ | ✅ | Catálogo público de tarifas en COP y USD (API externa con degradación) |
-| `GET /api/espacios/:id` | ✅ | ✅ | ✅ | Detalle público de un espacio |
-| `GET /api/espacios/:id/tarifa-usd` | ✅ | ✅ | ✅ | Tarifa por hora y día en COP y USD para extranjeros (timeout 3 s) |
-| `POST /api/espacios` | ❌ (`401`) | ❌ (`403`) | ✅ | Solo `administrador` puede crear espacios |
-| `PUT /api/espacios/:id` | ❌ (`401`) | ❌ (`403`) | ✅ | Solo `administrador` puede modificar espacios |
-| `DELETE /api/espacios/:id` | ❌ (`401`) | ❌ (`403`) | ✅ | Solo `administrador` puede eliminar espacios libres |
-| `POST /api/reservas` | ❌ (`401`) | ✅ | ✅ | Asigna `usuarioId = req.usuario.id` (`$transaction`) + correo Ethereal |
-| `GET /api/reservas/mias` | ❌ (`401`) | ✅ | ✅ | Filtra siempre por `req.usuario.id` (mis reservas) |
-| `GET /api/reservas/:id` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todas)* | Si no es dueño ni `administrador`, responde `404` |
-| `GET /api/reservas/:id/recibo-usd` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todas)* | Valor total de la reserva en COP y USD (degrada si el tercero falla) |
-| `GET /api/reservas` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado global paginado de todas las reservas |
-| `POST /api/reservas/:id/foto-placa` | ❌ (`401`) | ❌ (`403`) | ✅ | Registra ingreso y sube foto de placa con Multer (`uploads/placas`) |
-| `POST /api/reservas/:id/salida` | ❌ (`401`) | ❌ (`403`) | ✅ | Registra salida, calcula `costo_total`, libera espacio y envía recibo SMTP |
-| `PATCH /api/reservas/:id/estado` | ❌ (`401`) | ❌ (`403`) | ✅ | Cambiar estado (`en_curso`, `completada` con recibo SMTP, `cancelada`) |
-| `GET /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Listar todos los usuarios (sin `password`) |
-| `GET /api/usuarios/:id` | ❌ (`401`) | ✅ *(solo sí mismo)* | ✅ *(todos)* | Si un `cliente` pide otro `:id`, responde `403` |
-| `POST /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Crear usuarios (incluyendo rol `administrador`) |
-| `POST /api/vehiculos` | ❌ (`401`) | ✅ | ✅ | Asigna `usuario_id` desde el JWT (o del body si es `administrador`) |
-| `GET /api/vehiculos/mios` | ❌ (`401`) | ✅ | ✅ | Filtra siempre por `req.usuario.id` (mis vehículos) |
-| `GET /api/vehiculos/:id` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todos)* | Si no es dueño ni `administrador`, responde `404` |
-| `GET /api/vehiculos` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado global paginado (filtros `usuarioId`, `tipo`, `placa`) |
-| `PUT /api/vehiculos/:id` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todos)* | Actualizar datos del vehículo (valida placa única) |
-| `DELETE /api/vehiculos/:id` | ❌ (`401`) | ✅ *(solo dueño)* | ✅ *(todos)* | Eliminar vehículo sin reservas asociadas |
+| `GET /` | �S& | �S& | �S& | Estado general de la API |
+| `POST /api/auth/registro` | �S& | �S& | �S& | Crea cuenta con hash `bcrypt` y rol fijo `cliente` |
+| `POST /api/auth/login` | �S& | �S& | �S& | Verifica con `bcrypt.compare` y emite JWT firmado (`4h`) |
+| `GET /api/auth/perfil` | �R (`401`) | �S& | �S& | Devuelve el perfil de `req.usuario.id` |
+| `POST /api/auth/logout` | �R (`401`) | �S& | �S& | Cierre de sesión del usuario autenticado |
+| `GET /api/espacios` | �S& | �S& | �S& | Catálogo público de espacios (filtros `estado`, `tipo`) |
+| `GET /api/espacios/tarifas-usd` | �S& | �S& | �S& | Catálogo público de tarifas en COP y USD (API externa con degradación) |
+| `GET /api/espacios/:id` | �S& | �S& | �S& | Detalle público de un espacio |
+| `GET /api/espacios/:id/tarifa-usd` | �S& | �S& | �S& | Tarifa por hora y día en COP y USD para extranjeros (timeout 3 s) |
+| `POST /api/espacios` | �R (`401`) | �R (`403`) | �S& | Solo `administrador` puede crear espacios |
+| `PUT /api/espacios/:id` | �R (`401`) | �R (`403`) | �S& | Solo `administrador` puede modificar espacios |
+| `DELETE /api/espacios/:id` | �R (`401`) | �R (`403`) | �S& | Solo `administrador` puede eliminar espacios libres |
+| `POST /api/reservas` | �R (`401`) | �S& | �S& | Asigna `usuarioId = req.usuario.id` (`$transaction`) + correo Ethereal |
+| `GET /api/reservas/mias` | �R (`401`) | �S& | �S& | Filtra siempre por `req.usuario.id` (mis reservas) |
+| `GET /api/reservas/:id` | �R (`401`) | �S& *(solo dueño)* | �S& *(todas)* | Si no es dueño ni `administrador`, responde `404` |
+| `GET /api/reservas/:id/recibo-usd` | �R (`401`) | �S& *(solo dueño)* | �S& *(todas)* | Valor total de la reserva en COP y USD (degrada si el tercero falla) |
+| `GET /api/reservas` | �R (`401`) | �R (`403`) | �S& | Listado global paginado de todas las reservas |
+| `POST /api/reservas/:id/foto-placa` | �R (`401`) | �R (`403`) | �S& | Registra ingreso y sube foto de placa con Multer (`uploads/placas`) |
+| `POST /api/reservas/:id/salida` | �R (`401`) | �R (`403`) | �S& | Registra salida, calcula `costo_total`, libera espacio y envía recibo SMTP |
+| `PATCH /api/reservas/:id/estado` | �R (`401`) | �R (`403`) | �S& | Cambiar estado (`en_curso`, `completada` con recibo SMTP, `cancelada`) |
+| `GET /api/usuarios` | �R (`401`) | �R (`403`) | �S& | Listar todos los usuarios (sin `password`) |
+| `GET /api/usuarios/:id` | �R (`401`) | �S& *(solo sí mismo)* | �S& *(todos)* | Si un `cliente` pide otro `:id`, responde `403` |
+| `POST /api/usuarios` | �R (`401`) | �R (`403`) | �S& | Crear usuarios (incluyendo rol `administrador`) |
+| `POST /api/vehiculos` | �R (`401`) | �S& | �S& | Asigna `usuario_id` desde el JWT (o del body si es `administrador`) |
+| `GET /api/vehiculos/mios` | �R (`401`) | �S& | �S& | Filtra siempre por `req.usuario.id` (mis vehículos) |
+| `GET /api/vehiculos/:id` | �R (`401`) | �S& *(solo dueño)* | �S& *(todos)* | Si no es dueño ni `administrador`, responde `404` |
+| `GET /api/vehiculos` | �R (`401`) | �R (`403`) | �S& | Listado global paginado (filtros `usuarioId`, `tipo`, `placa`) |
+| `PUT /api/vehiculos/:id` | �R (`401`) | �S& *(solo dueño)* | �S& *(todos)* | Actualizar datos del vehículo (valida placa única) |
+| `DELETE /api/vehiculos/:id` | �R (`401`) | �S& *(solo dueño)* | �S& *(todos)* | Eliminar vehículo sin reservas asociadas |
 
 ---
 
-## 📡 Detalle de Endpoints de la API
+## �x� Detalle de Endpoints de la API
 
 ### General
 
@@ -374,7 +375,7 @@ sistema-gestion-parqueaderos/
 
 ---
 
-## ⚙️ Cómo ejecutar el proyecto
+## �a"️ Cómo ejecutar el proyecto
 
 > **Importante:** Todos los comandos deben ejecutarse desde la raíz del proyecto (`sistema-gestion-parqueaderos/`).
 
@@ -385,7 +386,7 @@ sistema-gestion-parqueaderos/
 2. Crear el archivo `.env` en la raíz del proyecto con las credenciales de Supabase:
    ```env
    DATABASE_URL="postgresql://usuario:password@host:puerto/postgres"
-   PORT=3600
+   PORT=3601
    MANTENIMIENTO=false
    ```
 3. Generar el cliente de Prisma (necesario si `src/generated/` no existe o después de un `git pull` que actualice `schema.prisma`):
@@ -396,38 +397,59 @@ sistema-gestion-parqueaderos/
    ```bash
    npx prisma db seed
    ```
-5. Arrancar el servidor en modo desarrollo (con auto-recarga gracias a Nodemon):
-   ```bash
-   npm run dev
-   ```
-6. Probar los experimentos de rollback y concurrencia (con el servidor corriendo en otra terminal):
+5. Levantar los **cuatro servicios** en cuatro terminales separadas (el **API Gateway** conserva el puerto público `3600`, por lo que Postman, `cliente.html` y `admin.html` funcionan sin cambiar ninguna URL):
+   - **Terminal 1 � Core (`:3601`)**:
+     ```bash
+     npm run dev
+     ```
+   - **Terminal 2 � Notificaciones (`:3602`)**:
+     ```bash
+     cd servicios/notificaciones
+     npm install
+     npm run dev
+     ```
+   - **Terminal 3 � Pagos de Talanquera (`:3603`)**:
+     ```bash
+     cd servicios/pagos
+     npm install
+     npm run dev
+     ```
+   - **Terminal 4 � API Gateway (`:3600`, única puerta pública)**:
+     ```bash
+     cd servicios/gateway
+     npm install
+     npm run dev
+     ```
+6. Probar los experimentos de rollback, concurrencia y red (apuntando al puerto público `3600` del Gateway):
    ```bash
    node experimentos/rollback-reserva.mjs
    node experimentos/carrera-reservas.mjs
    ```
 
-### Variables de entorno
+### Variables de entorno del Core (`.env`)
 
-| Variable        | Obligatoria | Descripción                                                              |
-| --------------- | ----------- | ------------------------------------------------------------------------ |
-| `DATABASE_URL`  | Sí          | Cadena de conexión a PostgreSQL (Supabase)                               |
-| `JWT_SECRET`    | Sí          | Clave secreta para firmar y verificar los tokens JWT                     |
-| `JWT_EXPIRA`    | No          | Tiempo de expiración del token JWT (por defecto `4h`)                    |
-| `PORT`          | No          | Puerto del servidor (por defecto `3000` o `3600` en `.env`)              |
-| `MANTENIMIENTO` | No          | Si vale `true`, la API responde `503` a todas las rutas                  |
-| `SMTP_HOST`     | Sí (Correo) | Servidor SMTP (`smtp.ethereal.email` en desarrollo)                      |
-| `SMTP_PORT`     | Sí (Correo) | Puerto SMTP (`587` en Ethereal)                                          |
-| `SMTP_USER`     | Sí (Correo) | Usuario generado en Ethereal (vacío en `.env.example`)                   |
-| `SMTP_PASS`     | Sí (Correo) | Contraseña generada en Ethereal (vacía en `.env.example`)                |
-| `TASAS_API_URL` | No          | URL de la API externa de tasas USD/COP (`https://open.er-api.com/v6/latest/USD`) |
+| Variable             | Obligatoria | Descripción                                                              |
+| -------------------- | ----------- | ------------------------------------------------------------------------ |
+| `DATABASE_URL`       | Sí          | Cadena de conexión a PostgreSQL (Supabase)                               |
+| `PORT`               | No          | Puerto interno del core (`3601`; el público `3600` pertenece al Gateway) |
+| `JWT_SECRET`         | Sí          | Clave secreta para firmar y verificar los tokens JWT                     |
+| `JWT_EXPIRA`         | No          | Tiempo de expiración del token JWT (por defecto `4h`)                    |
+| `NOTIFICACIONES_URL` | Sí          | URL interna del microservicio de notificaciones (`http://localhost:3602`)|
+| `PAGOS_URL`          | Sí          | URL interna del microservicio de pagos (`http://localhost:3603`)         |
+| `TOKEN_INTERNO`      | Sí          | Secreto compartido (`x-servicio-token`) con `notificaciones` y `pagos`   |
+| `MANTENIMIENTO`      | No          | Si vale `true`, la API responde `503` a todas las rutas                  |
+| `TASAS_API_URL`      | No          | URL de la API externa de tasas USD/COP (`https://open.er-api.com/v6/latest/USD`) |
+| *(En `servicios/notificaciones/.env`)* | Sí | `PORT=3602`, `TOKEN_INTERNO`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` |
+| *(En `servicios/pagos/.env`)*          | Sí | `PORT=3603`, `TOKEN_INTERNO`, `LATENCIA_MS=300`, `TOPE_TALANQUERA=150000` |
+| *(En `servicios/gateway/.env`)*        | Sí | `PORT=3600`, `CORE_URL`, `NOTIFICACIONES_URL`, `PAGOS_URL`               |
 
 ---
 
-## 🌐 Servicios Externos Integrados (Semana 9)
+## �xR� Servicios Externos Integrados (Semana 9)
 
 Siguiendo la regla de oro de servicios externos (**adentro de `$transaction` solo la base de datos; después del commit lo que sale al mundo, sin `await` y con `.catch()`; nunca una credencial en el código**), el dominio de **Parqueaderos** integra tres servicios externos:
 
-1. **Correo transaccional con Nodemailer + Ethereal (`src/services/email.service.js`)**:
+1. **Correo transaccional con Nodemailer + Ethereal (`servicios/notificaciones/src/email.service.js`, invocado por `src/clientes/notificaciones.cliente.js`)**:
    - **Recibo de salida con el valor cobrado (`enviarReciboSalida`)**: Cuando el administrador registra la salida del vehículo (`POST /api/reservas/:id/salida` o `PATCH /api/reservas/:id/estado` con `{"estado": "completada"}`), primero se confirma la transacción en PostgreSQL (liberación del espacio y cálculo de `costo_total` en `entrada_salida`), y **después del commit** se dispara el correo sin `await` y con `.catch()`. En la consola se imprime la URL de vista previa de Ethereal.
    - **Confirmación de reserva (`enviarConfirmacionReserva`)**: Al crear una reserva (`POST /api/reservas`), tras el commit de `$transaction`, envía el resumen de los espacios reservados sin bloquear ni tumbar la operación si el servidor SMTP falla.
 2. **Subida de foto de la placa al ingresar con Multer (`src/middlewares/subirImagen.js`)**:
@@ -436,13 +458,13 @@ Siguiendo la regla de oro de servicios externos (**adentro de `$transaction` sol
    - Los archivos se guardan en `uploads/placas/` (ignorado en `.gitignore`) con nombre seguro `crypto.randomUUID() + extensión`, límite de **2 MB** y filtro MIME (`image/jpeg`, `image/png`, `image/webp`).
    - Se sirven como estáticos en `/imagenes/placas/<uuid>.<ext>` y en la base de datos solo se almacena la ruta (`foto_placa_url`).
    - En `src/middlewares/errores.js` los errores de subida responden con códigos de cliente: `415` (tipo no permitido), `413` (`LIMIT_FILE_SIZE` > 2 MB) y `400` (`LIMIT_UNEXPECTED_FILE`).
-3. **API de terceros — Tasa de cambio USD para tarifas a extranjeros (`src/services/tasas.service.js`)**:
+3. **API de terceros � Tasa de cambio USD para tarifas a extranjeros (`src/services/tasas.service.js`)**:
    - Endpoints `GET /api/espacios/:id/tarifa-usd`, `GET /api/espacios/tarifas-usd` y `GET /api/reservas/:id/recibo-usd`.
    - Consulta `open.er-api.com` con `AbortSignal.timeout(3000)` (máximo 3 segundos), verifica la estructura de la respuesta (`typeof tasaCop === 'number'`) y aplica **degradación elegante**: si el tercero falla o tarda más de 3 s, responde `200 OK` con los precios en COP y `usd: null, tasa: null, fuente: "no-disponible"`, nunca `500`.
 
 ---
 
-## ⚡ Tiempo Real con WebSocket y Socket.IO (Semana 10)
+## �a� Tiempo Real con WebSocket y Socket.IO (Semana 10)
 
 En [`src/tiemporeal.js`](src/tiemporeal.js) y [`src/server.js`](src/server.js), **Socket.IO** comparte el mismo servidor HTTP (`http.createServer(app)`) con Express:
 
@@ -465,6 +487,45 @@ En [`src/tiemporeal.js`](src/tiemporeal.js) y [`src/server.js`](src/server.js), 
 | `reserva:estado` | Al crear reserva, subir foto de placa al ingreso (`en_curso`) o cambiar estado | `usuario:<id>` *(dueño)* y `operadores` | **Cualquier otro cliente distinto al titular de la reserva.** Igual que en `GET /api/reservas/:id` (donde la reserva ajena responde `404`), en el canal WebSocket un cliente (ej. María) jamás debe enterarse del estado, celda asignada ni foto de placa de la reserva de otro cliente (ej. Carlos). |
 | `reserva:nueva` | Al confirmar una nueva reserva en `$transaction` (`POST /api/reservas`) | `operadores` | **Todos los clientes (`rol === 'cliente'`).** Contiene quién reservó, qué placa ingresará y el monto estimado, información que solo compete a la operación administrativa del parqueadero. |
 | `mensaje-cliente` *(desde `ping-operador`)* | Cuando un conductor envía una consulta rápida a portería/cabina | `operadores` | **Los demás clientes.** El mensaje puede incluir indicaciones personales del conductor y el servidor inyecta el remitente (`de: socket.usuario.id`) desde el JWT para impedir suplantación de identidad. |
+
+---
+
+## �x�� Arquitectura de Microservicios y API Gateway (Semana 11)
+
+El monolito se dividió por **límites de contexto (*bounded contexts*)**, manteniendo en el **Core** lo que exige atomicidad transaccional en PostgreSQL (`reservas`, `espacios`, `tarifas`, `entrada_salida`) y extrayendo hacia `servicios/` los contextos con ciclo de vida, credenciales y escalamiento propios (`notificaciones` y `pagos`), detrás de un único **API Gateway** en el puerto público `3600`.
+
+### Diagrama de Puertos y Comunicación entre Servicios
+
+```mermaid
+flowchart TD
+    Cliente["Navegador / Postman / Paneles en vivo"] -->|"HTTP + WebSocket (101 Upgrade)"| GW["API Gateway (:3600)<br/>servicios/gateway"]
+    GW -->|"Proxy /api, /socket.io, /imagenes,<br/>/cliente.html, /admin.html"| Core["Core Parqueaderos (:3601)<br/>Express + Socket.IO + Multer"]
+    GW -.->|"GET /salud (Promise.allSettled 2s)"| Core
+    GW -.->|"GET /salud"| Notif["Microservicio Notificaciones (:3602)<br/>servicios/notificaciones"]
+    GW -.->|"GET /salud"| Pagos["Microservicio Pagos Talanquera (:3603)<br/>servicios/pagos"]
+    Core -->|"Prisma 7 ($transaction)"| DB[("PostgreSQL (Supabase)")]
+    Core -->|"HTTP POST + x-servicio-token<br/>(asíncrono 202, timeout 3s, .catch)"| Notif
+    Core -->|"HTTP POST + x-servicio-token<br/>(síncrono await, timeout 5s + Saga)"| Pagos
+    Notif -->|"SMTP :587"| Ethereal["Ethereal Email"]
+    Core -->|"HTTPS GET (timeout 3s)"| Tasas["API Tasas USD (open.er-api.com)"]
+```
+
+### ¿Si este servicio se cae, la operación principal se cancela o sigue? (Decisión de Negocio)
+
+| Servicio | Puerto | Comunicación | ¿Si se cae, la operación principal se cancela o sigue? |
+| --- | :---: | --- | --- |
+| **API Gateway** (`servicios/gateway`) | `3600` | �anica puerta pública (`http-proxy-middleware` sin `express.json()` + `servidor.on('upgrade')`) | **Se bloquea el acceso externo.** Ningún cliente alcanza al sistema; las rutas internas (`/notificaciones/*`, `/pagos/*`) responden `404` desde afuera. |
+| **Core** (`src/`) | `3601` | Lógica transaccional (`reservas`, `espacios`, `vehiculos`, `usuarios`), Multer y Socket.IO | **Se cancela toda operación** (`GET /salud` marca `"core": "caido"` con `503` si el proceso o PostgreSQL no responden). |
+| **Notificaciones** (`servicios/notificaciones`) | `3602` | `POST /notificaciones/recibo-salida` y `/confirmacion-reserva` (`x-servicio-token`, `202 Accepted`, timeout 3 s) | **La operación principal SIGUE (`201` / `200`).** Ni reservar un espacio ni salir del parqueadero pueden fallar porque el servidor de correos esté caído o lento: el cliente HTTP aborta a los 3 s y el `.catch()` anota el fallo en consola; el recibo queda respaldado en BD y puede consultarse o reenviarse después. |
+| **Pagos de Salida** (`servicios/pagos`) | `3603` | `POST /pagos/cobrar` (tope automático `$150.000 COP`) y `POST /pagos/reembolsar` (`x-servicio-token`, timeout 5 s) | **La salida electrónica SE CANCELA (`503` / `402`) y la talanquera automática NO se abre.** *(Ver decisión de negocio abajo).* |
+
+#### Decisión de Negocio en Parqueaderos: «Sin pagos, ¿se abre la talanquera?»
+
+> **Decisión adoptada: En el canal electrónico automático (`POST /api/reservas/:id/salida`), sin pago confirmado NO se abre la talanquera automática ni se cierra la reserva en base de datos.**
+>
+> 1. **Si `pagos` está caído o supera el timeout de 5 s (`503 Service Unavailable`)**: El core detiene la operación **antes** de tocar PostgreSQL, conserva la reserva en estado `en_curso` (espacio `ocupado`) y responde `503` indicando al conductor que pase por **caja manual / contingencia con el operador en portería**. Así se evita perder el recaudo o dejar salidas `completada` sin comprobante `pago_ref`, mientras en la vida real el operador físico en cabina puede validar pago en efectivo/datáfono alterno.
+> 2. **Si `pagos` está activo pero rechaza el monto (`402 Payment Required`, ej. estadía larga `> $150.000 COP`)**: La talanquera tampoco se abre; se responde `402` informando el motivo para pago presencial en caja principal.
+> 3. **Compensación Saga (`POST /pagos/reembolsar`)**: Si `pagos` aprueba el cobro (`tx-parq-...`) pero milisegundos después falla la transacción en PostgreSQL (ej. `409 Conflict` porque otro operador ya había procesado esa salida), el `.catch()` de `$transaction` ordena automáticamente el reembolso al microservicio de pagos para nunca cobrar sin registrar la salida.
 
 ---
 

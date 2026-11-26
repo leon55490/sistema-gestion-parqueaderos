@@ -1,13 +1,10 @@
-// src/services/email.service.js — correos transaccionales del parqueadero (Nodemailer + Ethereal)
-import 'dotenv/config';
+// servicios/notificaciones/src/email.service.js — envío de correos del parqueadero (Nodemailer + Ethereal)
 import nodemailer from 'nodemailer';
 
-// El transporte se configura exclusivamente por variables de entorno (.env):
-// en desarrollo apunta a Ethereal; en producción apunta a un proveedor SMTP real.
 function crearTransporte() {
   return nodemailer.createTransport({
-    host: process.env.SMTP_HOST, // smtp.ethereal.email
-    port: Number(process.env.SMTP_PORT), // 587 (del .env todo llega como texto)
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT),
     auth: {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
@@ -15,7 +12,6 @@ function crearTransporte() {
   });
 }
 
-// 1. Recibo de salida con el valor cobrado (operación principal de cierre en Parqueaderos)
 export async function enviarReciboSalida(destinatario, reserva) {
   const transporte = crearTransporte();
 
@@ -33,6 +29,7 @@ export async function enviarReciboSalida(destinatario, reserva) {
 
   const registroAcceso = reserva.entrada_salida?.[0] ?? null;
   const valorCobrado = Number(registroAcceso?.costo_total ?? reserva.total ?? 0);
+  const comprobante = reserva.pago_ref ?? registroAcceso?.pago_ref ?? 'Manual';
   const placa = reserva.vehiculos?.placa ?? 'No registrada';
   const fechaEntrada = registroAcceso?.fecha_entrada
     ? new Date(registroAcceso.fecha_entrada).toLocaleString('es-CO')
@@ -52,6 +49,7 @@ export async function enviarReciboSalida(destinatario, reserva) {
         <li><strong>Vehículo (Placa):</strong> ${placa}</li>
         <li><strong>Ingreso:</strong> ${fechaEntrada}</li>
         <li><strong>Salida:</strong> ${fechaSalida}</li>
+        <li><strong>Comprobante de pago:</strong> ${comprobante}</li>
       </ul>
       <table border="1" cellpadding="6" cellspacing="0">
         <tr><th>Espacio</th><th>Ubicación</th><th>Tipo</th><th>Subtotal</th></tr>
@@ -61,12 +59,10 @@ export async function enviarReciboSalida(destinatario, reserva) {
     `,
   });
 
-  // En Ethereal, esta URL abre la vista previa del correo en el navegador
   console.log('Vista previa (recibo de salida):', nodemailer.getTestMessageUrl(info));
   return info;
 }
 
-// 2. Confirmación de reserva al reservar espacio(s)
 export async function enviarConfirmacionReserva(destinatario, reserva) {
   const transporte = crearTransporte();
 

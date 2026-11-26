@@ -501,6 +501,45 @@
           }
         }
       ]
+    },
+    {
+      "name": "Microservicios (Semana 11)",
+      "item": [
+        {
+          "name": "Salud distribuida del sistema (GET /salud en Gateway :3600)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/salud"
+          }
+        },
+        {
+          "name": "Estado del API Gateway (GET /)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/"
+          }
+        },
+        {
+          "name": "Salida con cobro en talanquera + pago_ref + recibo (POST /api/reservas/1/salida)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/reservas/1/salida"
+          }
+        },
+        {
+          "name": "Error 404 - Ruta interna bloqueada por el Gateway (/notificaciones/recibo-salida)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destinatario\": \"atacante@correo.com\",\n  \"reserva\": { \"id\": 1 }\n}"
+            },
+            "url": "{{base_url}}/notificaciones/recibo-salida"
+          }
+        }
+      ]
     }
   ]
 }

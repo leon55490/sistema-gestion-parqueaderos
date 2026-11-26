@@ -3,6 +3,7 @@
 
 import express from 'express';
 import morgan from 'morgan';
+import { prisma } from './db.js';
 import espaciosRouter from './routes/espacio.routes.js';
 import authRouter from './routes/auth.routes.js';
 import usuariosRouter from './routes/usuario.routes.js';
@@ -40,8 +41,18 @@ app.use(express.static('public'));
 // Reto 1: Middleware de mantenimiento (va antes de las rutas para bloquearlas si aplica)
 app.use(middlewareMantenimiento);
 
+// Semana 11 (Reto 1): Health check del core verificando conexión real a PostgreSQL
+app.get('/salud', async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ servicio: 'core', ok: true });
+  } catch {
+    res.status(503).json({ servicio: 'core', ok: false });
+  }
+});
+
 // Rutas
-app.get('/', (req, res) => res.json({ nombre: 'Sistema de Gestión de Parqueaderos API', version: '2.0 (Express + Prisma)' }));
+app.get('/', (req, res) => res.json({ nombre: 'Sistema de Gestión de Parqueaderos API (Core)', version: '3.0 (Microservicios)' }));
 app.use('/api/auth', authRouter);
 app.use('/api/usuarios', usuariosRouter);
 app.use('/api/vehiculos', vehiculosRouter);
