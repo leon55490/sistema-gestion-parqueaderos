@@ -54,5 +54,7 @@ servidor.listen(PUERTO, () => {
   console.log('    POST   /api/reservas/:id/foto-placa→ subir foto de placa al ingresar (Multer)');
   console.log('    POST   /api/reservas/:id/salida    → registrar salida + recibo + socket');
   console.log('    PATCH  /api/reservas/:id/estado    → cambiar estado de reserva');
+  console.log('  Reportes (Redis caché):');
+  console.log('    GET    /api/reportes/recaudo-dia   → recaudo y ocupación del día (solo admin)');
   console.log('');
 });

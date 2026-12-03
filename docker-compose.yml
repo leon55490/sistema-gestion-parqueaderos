@@ -1,0 +1,76 @@
+# docker-compose.yml — Sistema de Gestión de Parqueaderos completo con un comando (Semana 12)
+# docker compose up --build -d → http://localhost:3600 (API Gateway: única puerta pública)
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: parqueaderos
+      POSTGRES_PASSWORD: secreto123
+      POSTGRES_DB: parqueaderos
+    volumes:
+      - datos_pg:/var/lib/postgresql/data # los datos sobreviven a los contenedores
+    healthcheck: # verifica que PostgreSQL ya acepta conexiones antes de arrancar el core
+      test: ["CMD-SHELL", "pg_isready -U parqueaderos -d parqueaderos"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    # sin "ports": solo los demás contenedores de la red interna la ven
+
+  cache: # Semana 12 (Extra): Redis en memoria clave → valor para el reporte del día
+    image: redis:7-alpine
+    # sin "ports": accesible únicamente dentro de la red interna de Compose
+
+  core:
+    build: . # el Dockerfile de la raíz
+    env_file: .env # JWT_SECRET, TOKEN_INTERNO, TASAS_API_URL… (en ejecución, nunca en la imagen)
+    environment: # URLs internas de la red de Docker Compose (ganan sobre las de localhost del .env)
+      DATABASE_URL: postgresql://parqueaderos:secreto123@db:5432/parqueaderos
+      REDIS_URL: redis://cache:6379
+      NOTIFICACIONES_URL: http://notificaciones:3602
+      PAGOS_URL: http://pagos:3603
+      PORT: 3601
+      TZ: America/Bogota # zona horaria de Colombia para cortes diarios y registros de entrada/salida
+    volumes:
+      - fotos_placas:/app/uploads # las fotos de placas subidas con Multer persisten entre reinicios
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck: # verifica /salud del core con Node dando margen a prisma migrate deploy
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:3601/salud').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+
+  notificaciones:
+    build: ./servicios/notificaciones
+    env_file: ./servicios/notificaciones/.env
+    # sin "ports": servicio interno invocado únicamente por el core
+
+  pagos:
+    build: ./servicios/pagos
+    env_file: ./servicios/pagos/.env
+    # sin "ports": servicio interno invocado únicamente por el core
+
+  gateway:
+    build: ./servicios/gateway
+    env_file: ./servicios/gateway/.env
+    environment:
+      CORE_URL: http://core:3601
+      NOTIFICACIONES_URL: http://notificaciones:3602
+      PAGOS_URL: http://pagos:3603
+    ports:
+      - "3600:3600" # la ÚNICA puerta pública del sistema hacia el host
+    depends_on:
+      core:
+        condition: service_healthy # arranca cuando el core ya migró y responde 200 en /salud
+
+volumes:
+  datos_pg:
+  fotos_placas:

@@ -9,6 +9,7 @@ import authRouter from './routes/auth.routes.js';
 import usuariosRouter from './routes/usuario.routes.js';
 import vehiculosRouter from './routes/vehiculo.routes.js';
 import reservasRouter from './routes/reserva.routes.js';
+import reportesRouter from './routes/reporte.routes.js';
 import { middlewareMantenimiento } from './middlewares/mantenimiento.js';
 import { manejadorErrores } from './middlewares/errores.js';
 
@@ -58,6 +59,7 @@ app.use('/api/usuarios', usuariosRouter);
 app.use('/api/vehiculos', vehiculosRouter);
 app.use('/api/espacios', espaciosRouter);
 app.use('/api/reservas', reservasRouter);
+app.use('/api/reportes', reportesRouter);
 
 // 404 por defecto
 app.use((req, res) => {
