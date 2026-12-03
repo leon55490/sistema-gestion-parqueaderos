@@ -2,6 +2,7 @@
 // Autenticación con el mismo JWT en el handshake y salas decididas por el servidor (nunca io.emit global).
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
+import { obtenerJwtSecret } from './middlewares/auth.js';
 
 let io = null; // instancia única; los services la usan solo mediante las funciones exportadas abajo
 
@@ -19,7 +20,7 @@ export function iniciarTiempoReal(servidorHttp) {
     }
 
     try {
-      const payload = jwt.verify(token, process.env.JWT_SECRET);
+      const payload = jwt.verify(token, obtenerJwtSecret());
       socket.usuario = { id: Number(payload.sub), rol: payload.rol };
       next();
     } catch {

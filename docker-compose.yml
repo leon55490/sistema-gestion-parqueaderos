@@ -35,6 +35,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      cache:
+        condition: service_started
     healthcheck: # verifica /salud del core con Node dando margen a prisma migrate deploy
       test:
         [
@@ -70,6 +72,10 @@ services:
     depends_on:
       core:
         condition: service_healthy # arranca cuando el core ya migró y responde 200 en /salud
+      notificaciones:
+        condition: service_started
+      pagos:
+        condition: service_started
 
 volumes:
   datos_pg:

@@ -33,7 +33,7 @@ cp servicios/pagos/.env.example servicios/pagos/.env
 cp servicios/gateway/.env.example servicios/gateway/.env
 ```
 
-> **Opcional (vista previa de correos en Ethereal):** Si deseas inspeccionar en la bandeja web de [Ethereal Email](https://ethereal.email/) los correos de confirmación y recibos de salida, pon tus credenciales `SMTP_USER` y `SMTP_PASS` en `servicios/notificaciones/.env`. Si lo dejas como viene, todas las reservas y salidas funcionan igual sin bloquearse.
+> **Opcional (vista previa de correos en Ethereal):** Si deseas usar tu propia cuenta en [Ethereal Email](https://ethereal.email/), pon tus credenciales `SMTP_USER` y `SMTP_PASS` en `servicios/notificaciones/.env`. Si lo dejas con los valores de ejemplo, el servicio crea automáticamente una cuenta de prueba en Ethereal e imprime los enlaces de vista previa en `docker compose logs notificaciones` (sin bloquear reservas ni salidas).
 
 ### 3. Construir las imágenes y levantar todos los contenedores
 

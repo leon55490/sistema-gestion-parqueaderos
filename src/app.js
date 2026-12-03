@@ -39,10 +39,8 @@ app.use('/imagenes/placas', express.static('uploads/placas'));
 // Semana 10: páginas de demostración de tiempo real (cliente.html, admin.html)
 app.use(express.static('public'));
 
-// Reto 1: Middleware de mantenimiento (va antes de las rutas para bloquearlas si aplica)
-app.use(middlewareMantenimiento);
-
 // Semana 11 (Reto 1): Health check del core verificando conexión real a PostgreSQL
+// Va antes del middleware de mantenimiento para que el healthcheck de Docker siga respondiendo.
 app.get('/salud', async (_req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -51,6 +49,9 @@ app.get('/salud', async (_req, res) => {
     res.status(503).json({ servicio: 'core', ok: false });
   }
 });
+
+// Reto 1: Middleware de mantenimiento (va antes de las rutas para bloquearlas si aplica)
+app.use(middlewareMantenimiento);
 
 // Rutas
 app.get('/', (req, res) => res.json({ nombre: 'Sistema de Gestión de Parqueaderos API (Core)', version: '3.0 (Microservicios)' }));
