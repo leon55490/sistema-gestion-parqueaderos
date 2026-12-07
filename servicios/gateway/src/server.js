@@ -18,7 +18,7 @@ app.use(morgan('dev'));
 const haciaCore = createProxyMiddleware({
   target: CORE,
   changeOrigin: true,
-  pathFilter: ['/api', '/socket.io', '/imagenes', '/cliente.html', '/admin.html'],
+  pathFilter: ['/api', '/api-docs', '/api-docs.json', '/socket.io', '/imagenes', '/cliente.html', '/admin.html'],
 });
 app.use(haciaCore);
 
@@ -47,7 +47,11 @@ app.get('/salud', async (_req, res) => {
 });
 
 app.get('/', (_req, res) =>
-  res.json({ gateway: 'Sistema de Gestión de Parqueaderos', reenvia_a: CORE })
+  res.json({
+    gateway: 'Sistema de Gestión de Parqueaderos',
+    reenvia_a: CORE,
+    documentacion: '/api-docs',
+  })
 );
 app.use((_req, res) => res.status(404).json({ error: 'Ruta no encontrada en el gateway' }));
 

@@ -3,7 +3,9 @@
 
 import express from 'express';
 import morgan from 'morgan';
+import swaggerUi from 'swagger-ui-express';
 import { prisma } from './db.js';
+import { swaggerSpec } from './swagger.js';
 import espaciosRouter from './routes/espacio.routes.js';
 import tarifasRouter from './routes/tarifa.routes.js';
 import authRouter from './routes/auth.routes.js';
@@ -51,11 +53,32 @@ app.get('/salud', async (_req, res) => {
   }
 });
 
+// Documentación interactiva OpenAPI / Swagger UI (disponible en local, Gateway y producción)
+app.get('/api-docs.json', (_req, res) => {
+  res.json(swaggerSpec);
+});
+app.use(
+  '/api-docs',
+  swaggerUi.serve,
+  swaggerUi.setup(swaggerSpec, {
+    customSiteTitle: 'Swagger UI — Sistema de Gestión de Parqueaderos',
+    swaggerOptions: {
+      persistAuthorization: true,
+    },
+  })
+);
+
 // Reto 1: Middleware de mantenimiento (va antes de las rutas para bloquearlas si aplica)
 app.use(middlewareMantenimiento);
 
 // Rutas
-app.get('/', (req, res) => res.json({ nombre: 'Sistema de Gestión de Parqueaderos API (Core)', version: '3.0 (Microservicios)' }));
+app.get('/', (req, res) =>
+  res.json({
+    nombre: 'Sistema de Gestión de Parqueaderos API (Core)',
+    version: '3.0 (Microservicios)',
+    documentacion: '/api-docs',
+  })
+);
 app.use('/api/auth', authRouter);
 app.use('/api/usuarios', usuariosRouter);
 app.use('/api/vehiculos', vehiculosRouter);

@@ -18,6 +18,7 @@ servidor.listen(PUERTO, () => {
   console.log('╚═══════════════════════════════════════════════════╝');
   console.log('');
   console.log('Demostración Tiempo Real (Semana 10):');
+  console.log(`  Swagger / OpenAPI:  http://localhost:${PUERTO}/api-docs`);
   console.log(`  Cliente en vivo:    http://localhost:${PUERTO}/cliente.html`);
   console.log(`  Panel operadores:   http://localhost:${PUERTO}/admin.html`);
   console.log('');
