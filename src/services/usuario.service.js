@@ -4,9 +4,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db.js';
 import { conflicto, datosInvalidos, noAutorizado, noEncontrado } from '../errores.js';
-
-const JWT_SECRET = process.env.JWT_SECRET ?? 'parqueaderos_secreto_desarrollo_2026_cambiar_en_produccion';
-const JWT_EXPIRA = process.env.JWT_EXPIRA ?? '4h';
+import { obtenerJwtSecret } from '../middlewares/auth.js';
 
 export const ROLES_VALIDOS = ['cliente', 'administrador'];
 
@@ -36,8 +34,8 @@ function firmarToken(usuario) {
       nombre: usuario.nombre,
       correo: usuario.correo,
     },
-    JWT_SECRET,
-    { expiresIn: JWT_EXPIRA }
+    obtenerJwtSecret(),
+    { expiresIn: process.env.JWT_EXPIRA ?? '4h' }
   );
 }
 
@@ -139,7 +137,7 @@ export function logout() {
 export async function obtenerPorToken(token) {
   if (!token) return null;
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
+    const payload = jwt.verify(token, obtenerJwtSecret());
     const usuario = await prisma.usuarios.findUnique({
       where: { id: BigInt(payload.sub) },
       select: camposPublicos,

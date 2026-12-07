@@ -1,8 +1,15 @@
 // src/middlewares/auth.js
 // Middlewares para verificar autenticación (JWT) y control de acceso basado en roles.
+import 'dotenv/config';
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET = process.env.JWT_SECRET ?? 'parqueaderos_secreto_desarrollo_2026_cambiar_en_produccion';
+export function obtenerJwtSecret() {
+  const secreto = process.env.JWT_SECRET;
+  if (!secreto) {
+    throw new Error('Falta JWT_SECRET en el archivo .env');
+  }
+  return secreto;
+}
 
 // Autenticación: ¿quién eres? Verifica el token JWT del header Authorization
 export function autenticar(req, res, next) {
@@ -22,7 +29,7 @@ export function autenticar(req, res, next) {
   }
 
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
+    const payload = jwt.verify(token, obtenerJwtSecret());
     // Dejamos la identidad verificada disponible para controllers y middlewares siguientes
     req.usuario = {
       id: Number(payload.sub),

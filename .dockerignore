@@ -1,0 +1,10 @@
+# Lo que NO entra a la imagen del core
+node_modules
+src/generated
+.env
+uploads
+servicios
+experimentos
+docs
+.git
+*.md

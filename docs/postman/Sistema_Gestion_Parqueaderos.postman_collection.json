@@ -540,6 +540,20 @@
           }
         }
       ]
+    },
+    {
+      "name": "Docker Compose y Caché Redis (Semana 12)",
+      "item": [
+        {
+          "name": "Reporte de recaudo y ocupación del día (GET /api/reportes/recaudo-dia - solo admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/reportes/recaudo-dia",
+            "description": "Primera consulta devuelve origen: 'postgres'; consultas repetidas en los siguientes 60 s devuelven origen: 'cache'. Al crear/modificar/cerrar una reserva o celda se invalida automáticamente."
+          }
+        }
+      ]
     }
   ]
 }

@@ -1,19 +1,49 @@
 // servicios/notificaciones/src/email.service.js — envío de correos del parqueadero (Nodemailer + Ethereal)
 import nodemailer from 'nodemailer';
 
-function crearTransporte() {
-  return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT),
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
-  });
+let transportePromise = null;
+
+function esPlaceholder(valor) {
+  return !valor || valor.includes('tu-usuario') || valor.includes('tu-password');
+}
+
+async function obtenerTransporte() {
+  if (!transportePromise) {
+    transportePromise = (async () => {
+      const host = process.env.SMTP_HOST;
+      const user = process.env.SMTP_USER;
+      const pass = process.env.SMTP_PASS;
+
+      if (host && !esPlaceholder(user) && !esPlaceholder(pass)) {
+        return nodemailer.createTransport({
+          host,
+          port: Number(process.env.SMTP_PORT || 587),
+          auth: { user, pass },
+        });
+      }
+
+      const cuenta = await nodemailer.createTestAccount();
+      console.log(`[notificaciones] Cuenta Ethereal de prueba creada automáticamente: ${cuenta.user}`);
+      return nodemailer.createTransport({
+        host: cuenta.smtp.host,
+        port: cuenta.smtp.port,
+        secure: cuenta.smtp.secure,
+        auth: {
+          user: cuenta.user,
+          pass: cuenta.pass,
+        },
+      });
+    })().catch((err) => {
+      transportePromise = null;
+      throw err;
+    });
+  }
+
+  return transportePromise;
 }
 
 export async function enviarReciboSalida(destinatario, reserva) {
-  const transporte = crearTransporte();
+  const transporte = await obtenerTransporte();
 
   const filasEspacios = (reserva.reserva_espacio || [])
     .map(
@@ -64,7 +94,7 @@ export async function enviarReciboSalida(destinatario, reserva) {
 }
 
 export async function enviarConfirmacionReserva(destinatario, reserva) {
-  const transporte = crearTransporte();
+  const transporte = await obtenerTransporte();
 
   const filasEspacios = (reserva.reserva_espacio || [])
     .map(

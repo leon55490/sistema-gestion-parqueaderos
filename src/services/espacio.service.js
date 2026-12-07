@@ -4,6 +4,13 @@
 import { prisma } from '../db.js';
 import { conflicto, datosInvalidos } from '../errores.js';
 import { notificarOperadores } from '../tiemporeal.js';
+import { borrar, claveRecaudoHoy } from '../cache.js';
+
+function invalidarCacheDia() {
+  borrar(claveRecaudoHoy()).catch((err) => {
+    console.error('No se pudo invalidar la caché de recaudo:', err.message);
+  });
+}
 
 export const TIPOS_VALIDOS   = ['carro', 'moto', 'bicicleta'];
 export const ESTADOS_VALIDOS = ['libre', 'ocupado', 'reservado', 'mantenimiento'];
@@ -101,6 +108,7 @@ export async function crear(datos) {
   if (formateado.estado === 'libre') {
     notificarOperadores('celda:libre', formateado);
   }
+  invalidarCacheDia();
   return formateado;
 }
 
@@ -149,6 +157,7 @@ export async function actualizar(id, datos) {
   if (formateado.estado === 'libre') {
     notificarOperadores('celda:libre', formateado);
   }
+  invalidarCacheDia();
   return formateado;
 }
 
@@ -167,5 +176,6 @@ export async function eliminar(id) {
     where: { id: BigInt(id) },
   });
 
+  invalidarCacheDia();
   return true;
 }

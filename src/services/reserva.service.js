@@ -8,6 +8,13 @@ import { enviarConfirmacionReserva, enviarReciboSalida } from '../clientes/notif
 // Semana 11: cobro síncrono de salida y reembolso por compensación (Saga) hacia el microservicio de pagos (:3603)
 import { cobrar, reembolsar } from '../clientes/pagos.cliente.js';
 import { notificarOperadores, notificarUsuario } from '../tiemporeal.js';
+import { borrar, claveRecaudoHoy } from '../cache.js';
+
+function invalidarCacheDia() {
+  borrar(claveRecaudoHoy()).catch((err) => {
+    console.error('No se pudo invalidar la caché de recaudo:', err.message);
+  });
+}
 
 function extraerEspaciosReserva(reserva) {
   return (reserva.reserva_espacio || [])
@@ -197,6 +204,9 @@ export async function crearReserva({ usuarioId, vehiculoId, fechaInicio, fechaFi
     espacios: espaciosReservados,
   });
 
+  // Reto 2 (Semana 12): invalidar la caché del reporte después del commit
+  invalidarCacheDia();
+
   return reserva;
 }
 
@@ -325,6 +335,8 @@ export async function registrarFotoPlacaIngreso(id, fotoPlacaUrl) {
   for (const esp of espaciosOcupados) {
     notificarOperadores('celda:estado', esp);
   }
+
+  invalidarCacheDia();
 
   return reservaActualizada;
 }
@@ -509,6 +521,9 @@ export async function cambiarEstado(id, estado) {
       usuarioId: reservaActualizada.usuario_id,
     });
   }
+
+  // Reto 2 (Semana 12): invalidar el reporte del día al ingresar, salir o cancelar
+  invalidarCacheDia();
 
   return reservaActualizada;
 }
