@@ -5,6 +5,7 @@ import express from 'express';
 import morgan from 'morgan';
 import { prisma } from './db.js';
 import espaciosRouter from './routes/espacio.routes.js';
+import tarifasRouter from './routes/tarifa.routes.js';
 import authRouter from './routes/auth.routes.js';
 import usuariosRouter from './routes/usuario.routes.js';
 import vehiculosRouter from './routes/vehiculo.routes.js';
@@ -59,6 +60,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/usuarios', usuariosRouter);
 app.use('/api/vehiculos', vehiculosRouter);
 app.use('/api/espacios', espaciosRouter);
+app.use('/api/tarifas', tarifasRouter);
 app.use('/api/reservas', reservasRouter);
 app.use('/api/reportes', reportesRouter);
 

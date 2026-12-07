@@ -34,4 +34,25 @@ router.post(
   usuarioController.crear
 );
 
+const reglasActualizarUsuario = [
+  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
+  body('nombre').optional().trim().notEmpty().withMessage('El nombre no puede estar vacío'),
+  body('correo').optional().trim().isEmail().withMessage('El correo no es válido').normalizeEmail(),
+  body('password').optional().isString().isLength({ min: 6 }).withMessage('La contraseña debe tener al menos 6 caracteres'),
+  body('rol').optional().trim().isIn(['cliente', 'administrador']).withMessage('El rol debe ser cliente o administrador'),
+];
+
+// Actualizar usuario (cliente solo su propio perfil sin cambiar rol; administrador a cualquiera)
+router.put('/:id', reglasActualizarUsuario, validar, usuarioController.actualizar);
+router.patch('/:id', reglasActualizarUsuario, validar, usuarioController.actualizar);
+
+// Eliminar usuario (solo administrador, sin vehículos ni reservas asociadas)
+router.delete(
+  '/:id',
+  permitirRoles('administrador'),
+  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
+  validar,
+  usuarioController.eliminar
+);
+
 export default router;

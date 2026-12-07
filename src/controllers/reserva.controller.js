@@ -106,3 +106,38 @@ export async function cambiarEstado(req, res, next) {
     next(error);
   }
 }
+
+export async function cancelar(req, res, next) {
+  try {
+    const reserva = await servicio.cancelarReserva(Number(req.params.id), req.usuario);
+    res.json(reserva);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function actualizar(req, res, next) {
+  try {
+    const reserva = await servicio.actualizarReserva(
+      Number(req.params.id),
+      {
+        vehiculoId: req.body.vehiculoId,
+        fechaInicio: req.body.fechaInicio,
+        fechaFin: req.body.fechaFin,
+      },
+      req.usuario
+    );
+    res.json(reserva);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function eliminar(req, res, next) {
+  try {
+    await servicio.eliminarReserva(Number(req.params.id));
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}

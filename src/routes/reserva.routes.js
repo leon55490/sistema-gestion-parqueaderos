@@ -103,4 +103,42 @@ router.patch(
   controlador.cambiarEstado
 );
 
+// Cancelar reserva: cliente dueño (solo si está 'activa') o administrador (libera espacios y notifica)
+router.patch(
+  '/:id/cancelar',
+  autenticar,
+  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
+  validar,
+  controlador.cancelar
+);
+
+// Actualizar datos de una reserva activa (vehiculoId, fechaInicio, fechaFin): dueño o administrador
+router.put(
+  '/:id',
+  autenticar,
+  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
+  body('vehiculoId')
+    .optional({ values: 'null' })
+    .isInt({ min: 1 })
+    .withMessage('vehiculoId debe ser un entero positivo')
+    .toInt(),
+  body('fechaInicio').optional().isISO8601().withMessage('fechaInicio debe ser una fecha ISO8601 válida'),
+  body('fechaFin')
+    .optional({ values: 'null' })
+    .isISO8601()
+    .withMessage('fechaFin debe ser una fecha ISO8601 válida'),
+  validar,
+  controlador.actualizar
+);
+
+// Eliminar una reserva cancelada: solo administrador
+router.delete(
+  '/:id',
+  autenticar,
+  permitirRoles('administrador'),
+  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
+  validar,
+  controlador.eliminar
+);
+
 export default router;

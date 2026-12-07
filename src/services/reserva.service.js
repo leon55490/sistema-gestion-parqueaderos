@@ -2,7 +2,7 @@
 // Capa de negocio de reservas (equivalente a pedidos.service.js en CampusEats).
 // NO conoce req, res ni códigos HTTP directos salvo ErrorHttp de dominio.
 import { prisma } from '../db.js';
-import { conflicto, ErrorHttp, noEncontrado } from '../errores.js';
+import { conflicto, datosInvalidos, ErrorHttp, noEncontrado } from '../errores.js';
 // Semana 11: mismos nombres que en Semana 9, pero ahora viajan por HTTP al microservicio de notificaciones (:3602)
 import { enviarConfirmacionReserva, enviarReciboSalida } from '../clientes/notificaciones.cliente.js';
 // Semana 11: cobro síncrono de salida y reembolso por compensación (Saga) hacia el microservicio de pagos (:3603)
@@ -341,7 +341,7 @@ export async function registrarFotoPlacaIngreso(id, fotoPlacaUrl) {
   return reservaActualizada;
 }
 
-export async function cambiarEstado(id, estado) {
+export async function cambiarEstado(id, estado, { usuario = null, soloActivaParaCliente = false } = {}) {
   const ahora = new Date();
   let pago = null;
   let costoCalculadoPrevio = null;
@@ -375,6 +375,14 @@ export async function cambiarEstado(id, estado) {
         },
       });
       if (!reserva) throw noEncontrado('Reserva no encontrada');
+
+      if (usuario && usuario.rol !== 'administrador' && Number(reserva.usuario_id) !== Number(usuario.id)) {
+        throw noEncontrado('Reserva no encontrada');
+      }
+
+      if (soloActivaParaCliente && usuario && usuario.rol !== 'administrador' && reserva.estado !== 'activa') {
+        throw conflicto('Solo puedes cancelar una reserva que esté en estado activa');
+      }
 
       if (ESTADOS_FINALES.includes(reserva.estado)) {
         throw conflicto(`Una reserva ${reserva.estado} ya no puede cambiar de estado`);
@@ -530,4 +538,105 @@ export async function cambiarEstado(id, estado) {
 
 export async function registrarSalida(id) {
   return cambiarEstado(id, 'completada');
+}
+
+export async function cancelarReserva(id, usuario) {
+  return cambiarEstado(id, 'cancelada', { usuario, soloActivaParaCliente: true });
+}
+
+export async function actualizarReserva(id, { vehiculoId, fechaInicio, fechaFin }, usuario) {
+  const actualizada = await prisma.$transaction(async (tx) => {
+    const reserva = await tx.reservas.findUnique({
+      where: { id: BigInt(id) },
+    });
+    if (!reserva) throw noEncontrado('Reserva no encontrada');
+
+    if (usuario && usuario.rol !== 'administrador' && Number(reserva.usuario_id) !== Number(usuario.id)) {
+      throw noEncontrado('Reserva no encontrada');
+    }
+
+    if (reserva.estado !== 'activa') {
+      throw conflicto('Solo se pueden modificar reservas en estado activa');
+    }
+
+    const data = {};
+
+    if (vehiculoId !== undefined) {
+      if (vehiculoId === null) {
+        data.vehiculo_id = null;
+      } else {
+        const vehiculo = await tx.vehiculos.findUnique({
+          where: { id: BigInt(vehiculoId) },
+        });
+        if (!vehiculo) throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
+        if (
+          usuario &&
+          usuario.rol !== 'administrador' &&
+          vehiculo.usuario_id &&
+          Number(vehiculo.usuario_id) !== Number(usuario.id)
+        ) {
+          throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
+        }
+        data.vehiculo_id = BigInt(vehiculoId);
+      }
+    }
+
+    if (fechaInicio !== undefined) {
+      const inicio = new Date(fechaInicio);
+      if (Number.isNaN(inicio.getTime())) {
+        throw datosInvalidos('fechaInicio debe ser una fecha válida');
+      }
+      data.fecha_inicio = inicio;
+    }
+
+    if (fechaFin !== undefined) {
+      if (fechaFin === null) {
+        data.fecha_fin = null;
+      } else {
+        const fin = new Date(fechaFin);
+        if (Number.isNaN(fin.getTime())) {
+          throw datosInvalidos('fechaFin debe ser una fecha válida');
+        }
+        data.fecha_fin = fin;
+      }
+    }
+
+    const inicioFinal = data.fecha_inicio ?? reserva.fecha_inicio;
+    const finFinal = data.fecha_fin !== undefined ? data.fecha_fin : reserva.fecha_fin;
+    if (finFinal && finFinal < inicioFinal) {
+      throw datosInvalidos('fechaFin no puede ser anterior a fechaInicio');
+    }
+
+    const guardada = await tx.reservas.update({
+      where: { id: BigInt(id) },
+      data,
+      include: conDetalle,
+    });
+
+    return formatearReserva(guardada);
+  });
+
+  invalidarCacheDia();
+  return actualizada;
+}
+
+export async function eliminarReserva(id) {
+  await prisma.$transaction(async (tx) => {
+    const reserva = await tx.reservas.findUnique({
+      where: { id: BigInt(id) },
+      select: { id: true, estado: true },
+    });
+    if (!reserva) throw noEncontrado('Reserva no encontrada');
+
+    if (reserva.estado !== 'cancelada') {
+      throw conflicto('Solo se pueden eliminar reservas en estado cancelada');
+    }
+
+    await tx.entrada_salida.deleteMany({ where: { reserva_id: BigInt(id) } });
+    await tx.reserva_espacio.deleteMany({ where: { reserva_id: BigInt(id) } });
+    await tx.reservas.delete({ where: { id: BigInt(id) } });
+  });
+
+  invalidarCacheDia();
+  return true;
 }

@@ -30,6 +30,9 @@ servidor.listen(PUERTO, () => {
   console.log('  Usuarios:');
   console.log('    GET    /api/usuarios               → listar usuarios (solo admin)');
   console.log('    GET    /api/usuarios/:id           → ver usuario por ID');
+  console.log('    POST   /api/usuarios               → crear usuario (solo admin)');
+  console.log('    PUT    /api/usuarios/:id           → actualizar usuario (propio o admin)');
+  console.log('    DELETE /api/usuarios/:id           → eliminar usuario (solo admin)');
   console.log('  Vehículos:');
   console.log('    GET    /api/vehiculos              → listar todos (solo admin)');
   console.log('    GET    /api/vehiculos/mios         → listar mis vehículos');
@@ -45,6 +48,12 @@ servidor.listen(PUERTO, () => {
   console.log('    POST   /api/espacios               → crear (solo admin)');
   console.log('    PUT    /api/espacios/:id           → actualizar (solo admin)');
   console.log('    DELETE /api/espacios/:id           → eliminar (solo admin)');
+  console.log('  Tarifas:');
+  console.log('    GET    /api/tarifas                → listar tarifas');
+  console.log('    GET    /api/tarifas/:id            → ver tarifa por ID');
+  console.log('    POST   /api/tarifas                → crear tarifa (solo admin)');
+  console.log('    PUT    /api/tarifas/:id            → actualizar tarifa (solo admin)');
+  console.log('    DELETE /api/tarifas/:id            → eliminar tarifa (solo admin)');
   console.log('  Reservas:');
   console.log('    GET    /api/reservas               → listar con filtros y paginación');
   console.log('    GET    /api/reservas/mias          → listar mis reservas');
@@ -53,7 +62,10 @@ servidor.listen(PUERTO, () => {
   console.log('    POST   /api/reservas               → crear con $transaction + correo + socket');
   console.log('    POST   /api/reservas/:id/foto-placa→ subir foto de placa al ingresar (Multer)');
   console.log('    POST   /api/reservas/:id/salida    → registrar salida + recibo + socket');
-  console.log('    PATCH  /api/reservas/:id/estado    → cambiar estado de reserva');
+  console.log('    PATCH  /api/reservas/:id/estado    → cambiar estado de reserva (solo admin)');
+  console.log('    PATCH  /api/reservas/:id/cancelar  → cancelar reserva (dueño o admin)');
+  console.log('    PUT    /api/reservas/:id           → actualizar reserva activa (dueño o admin)');
+  console.log('    DELETE /api/reservas/:id           → eliminar reserva cancelada (solo admin)');
   console.log('  Reportes (Redis caché):');
   console.log('    GET    /api/reportes/recaudo-dia   → recaudo y ocupación del día (solo admin)');
   console.log('');

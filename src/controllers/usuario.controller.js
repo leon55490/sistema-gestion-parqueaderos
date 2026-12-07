@@ -36,3 +36,23 @@ export async function crear(req, res, next) {
     next(error);
   }
 }
+
+export async function actualizar(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    const usuario = await usuarioService.actualizarUsuario(id, req.body, req.usuario);
+    res.json(usuario);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function eliminar(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    await usuarioService.eliminarUsuario(id, req.usuario);
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}

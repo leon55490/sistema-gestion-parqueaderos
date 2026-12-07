@@ -3,7 +3,7 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db.js';
-import { conflicto, datosInvalidos, noAutorizado, noEncontrado } from '../errores.js';
+import { conflicto, datosInvalidos, noAutorizado, noEncontrado, prohibido } from '../errores.js';
 import { obtenerJwtSecret } from '../middlewares/auth.js';
 
 export const ROLES_VALIDOS = ['cliente', 'administrador'];
@@ -168,4 +168,104 @@ export async function obtenerPorId(id) {
 export async function crearUsuario({ nombre, correo, password, rol = 'cliente' }) {
   const resultado = await registrar({ nombre, correo, password, rol });
   return resultado.usuario;
+}
+
+export async function actualizarUsuario(id, datos, solicitante) {
+  // Control de acceso antes de revelar si otro ID existe o no
+  if (solicitante && solicitante.rol !== 'administrador' && Number(solicitante.id) !== Number(id)) {
+    throw prohibido('No tienes permiso para modificar el perfil de otro usuario');
+  }
+
+  const actual = await prisma.usuarios.findUnique({
+    where: { id: BigInt(id) },
+    select: camposPublicos,
+  });
+  if (!actual) throw noEncontrado('Usuario no encontrado');
+
+  if (
+    datos.rol !== undefined &&
+    solicitante &&
+    solicitante.rol !== 'administrador' &&
+    datos.rol.trim().toLowerCase() !== actual.rol
+  ) {
+    throw prohibido('Solo un administrador puede cambiar el rol de un usuario');
+  }
+
+  const data = {};
+
+  if (datos.nombre !== undefined) {
+    const nombreLimpio = String(datos.nombre).trim();
+    if (!nombreLimpio) throw datosInvalidos('El nombre no puede estar vacío');
+    data.nombre = nombreLimpio;
+  }
+
+  if (datos.correo !== undefined) {
+    const correoLimpio = String(datos.correo).trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(correoLimpio)) {
+      throw datosInvalidos('El formato del correo electrónico no es válido');
+    }
+
+    const duplicado = await prisma.usuarios.findFirst({
+      where: {
+        correo: correoLimpio,
+        NOT: { id: BigInt(id) },
+      },
+      select: { id: true },
+    });
+    if (duplicado) {
+      throw conflicto('Ya existe otro usuario registrado con este correo');
+    }
+    data.correo = correoLimpio;
+  }
+
+  if (datos.password !== undefined) {
+    if (typeof datos.password !== 'string' || datos.password.length < 6) {
+      throw datosInvalidos('La contraseña debe tener al menos 6 caracteres');
+    }
+    data.password = await bcrypt.hash(datos.password, 10);
+  }
+
+  if (datos.rol !== undefined && (!solicitante || solicitante.rol === 'administrador')) {
+    const rolLimpio = String(datos.rol).trim().toLowerCase();
+    if (!ROLES_VALIDOS.includes(rolLimpio)) {
+      throw datosInvalidos('El rol debe ser cliente o administrador');
+    }
+    data.rol = rolLimpio;
+  }
+
+  const actualizado = await prisma.usuarios.update({
+    where: { id: BigInt(id) },
+    data,
+    select: camposPublicos,
+  });
+
+  return formatearUsuario(actualizado);
+}
+
+export async function eliminarUsuario(id, solicitante) {
+  if (solicitante && Number(solicitante.id) === Number(id)) {
+    throw conflicto('No puedes eliminar tu propia cuenta activa');
+  }
+
+  const actual = await prisma.usuarios.findUnique({
+    where: { id: BigInt(id) },
+    select: { id: true },
+  });
+  if (!actual) throw noEncontrado('Usuario no encontrado');
+
+  const [vehiculosAsociados, reservasAsociadas] = await Promise.all([
+    prisma.vehiculos.count({ where: { usuario_id: BigInt(id) } }),
+    prisma.reservas.count({ where: { usuario_id: BigInt(id) } }),
+  ]);
+
+  if (vehiculosAsociados > 0 || reservasAsociadas > 0) {
+    throw conflicto('No se puede eliminar un usuario que tiene vehículos o reservas asociadas');
+  }
+
+  await prisma.usuarios.delete({
+    where: { id: BigInt(id) },
+  });
+
+  return true;
 }
