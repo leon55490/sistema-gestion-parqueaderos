@@ -4,8 +4,9 @@ API REST, paneles en tiempo real y arquitectura distribuida de microservicios pa
 
 Construido con **Node.js 24**, **Express 5**, **Prisma 7**, **PostgreSQL 16**, **Redis 7**, **Socket.IO** y **Docker Compose**.
 
+- **Documentación interactiva Swagger / OpenAPI 3.0:** `http://localhost:3600/api-docs` *(JSON en `/api-docs.json`)*
 - **Documentación publicada en Postman:** [Documentación Servicios REST](https://documenter.getpostman.com/view/10014372/2sBYHNVhYa)
-- **Colección local lista para importar:** [`docs/postman/Sistema_Gestion_Parqueaderos.postman_collection.json`](docs/postman/Sistema_Gestion_Parqueaderos.postman_collection.json)
+- **Colección local lista para importar (69 peticiones):** [`docs/postman/Sistema_Gestion_Parqueaderos.postman_collection.json`](docs/postman/Sistema_Gestion_Parqueaderos.postman_collection.json)
 
 ---
 
@@ -66,6 +67,7 @@ curl.exe -s http://localhost:3600/salud
 | Recurso | URL / Archivo | Descripción |
 | --- | --- | --- |
 | **API Gateway (Base URL)** | `http://localhost:3600` | Única puerta pública para REST, archivos y WebSockets |
+| **Swagger UI (OpenAPI 3.0)** | `http://localhost:3600/api-docs` | Documentación interactiva ("Try it out") con soporte Bearer JWT |
 | **Salud distribuida** | `http://localhost:3600/salud` | Estado en vivo de `gateway`, `core`, `notificaciones` y `pagos` |
 | **Panel Cliente en vivo** | `http://localhost:3600/cliente.html` | Consultar/recibir estados de mis reservas y avisar a cabina |
 | **Panel Operador / Admin** | `http://localhost:3600/admin.html` | Mapa en tiempo real de celdas, ingresos, salidas y reservas |
@@ -104,25 +106,52 @@ Si prefieres ejecutar los cuatro procesos Node directamente en tu máquina con `
    npx prisma generate
    npx prisma db seed
    ```
-3. **Levanta los 4 servicios en 4 terminales separadas** desde la raíz del proyecto:
+3. **Levanta los 4 servicios en 4 terminales separadas** desde la raíz del proyecto *(en Windows PowerShell 5.1 ejecuta cada comando en su propia línea o sepáralos con `;` en lugar de `&&`)*:
    - **Terminal 1 — Core (`:3601`):** `npm run dev`
-   - **Terminal 2 — Notificaciones (`:3602`):** `cd servicios/notificaciones && npm install && npm run dev`
-   - **Terminal 3 — Pagos de Talanquera (`:3603`):** `cd servicios/pagos && npm install && npm run dev`
-   - **Terminal 4 — API Gateway (`:3600`):** `cd servicios/gateway && npm install && npm run dev`
+   - **Terminal 2 — Notificaciones (`:3602`):** `cd servicios/notificaciones; npm install; npm run dev`
+   - **Terminal 3 — Pagos de Talanquera (`:3603`):** `cd servicios/pagos; npm install; npm run dev`
+   - **Terminal 4 — API Gateway (`:3600`):** `cd servicios/gateway; npm install; npm run dev`
 4. **Scripts de prueba de concurrencia y rollback** (contra el Gateway en `:3600`):
    ```bash
    node experimentos/rollback-reserva.mjs
    node experimentos/carrera-reservas.mjs
    ```
 
-### Variables de entorno por servicio
+---
 
-| Servicio / Archivo | Variables |
-| --- | --- |
-| **Core** (`.env`) | `DATABASE_URL`, `PORT=3601`, `JWT_SECRET`, `JWT_EXPIRA=4h`, `NOTIFICACIONES_URL`, `PAGOS_URL`, `TOKEN_INTERNO`, `REDIS_URL`, `MANTENIMIENTO`, `TASAS_API_URL` |
-| **Notificaciones** (`servicios/notificaciones/.env`) | `PORT=3602`, `TOKEN_INTERNO`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` |
-| **Pagos** (`servicios/pagos/.env`) | `PORT=3603`, `TOKEN_INTERNO`, `LATENCIA_MS=300`, `TOPE_TALANQUERA=150000` |
-| **API Gateway** (`servicios/gateway/.env`) | `PORT=3600`, `CORE_URL`, `NOTIFICACIONES_URL`, `PAGOS_URL` |
+## ⚙️ Variables de Entorno
+
+Ningún archivo `.env` se versiona en Git (están excluidos en [`.gitignore`](.gitignore)); el repositorio incluye únicamente las plantillas `.env.example` sin secretos reales:
+
+- Raíz (Core): [`.env.example`](.env.example)
+- Microservicio de Notificaciones: [`servicios/notificaciones/.env.example`](servicios/notificaciones/.env.example)
+- Microservicio de Pagos: [`servicios/pagos/.env.example`](servicios/pagos/.env.example)
+- API Gateway: [`servicios/gateway/.env.example`](servicios/gateway/.env.example)
+
+| Servicio / Archivo | Variable | Requerida | Ejemplo / Valor por defecto | Propósito |
+| --- | --- | :---: | --- | --- |
+| **Core** (`.env`) | `DATABASE_URL` | ✅ | `postgresql://parqueaderos:secreto123@localhost:5433/parqueaderos` | Cadena de conexión a PostgreSQL (en Docker Compose apunta a `@db:5432`) |
+| **Core** (`.env`) | `PORT` | Opcional | `3601` | Puerto HTTP/WebSocket interno donde escucha Express + Socket.IO |
+| **Core** (`.env`) | `JWT_SECRET` | ✅ | *(cadena aleatoria larga ≥ 32 caracteres)* | Secreto para firmar y verificar tokens JWT en REST y Socket.IO |
+| **Core** (`.env`) | `JWT_EXPIRA` | Opcional | `4h` | Tiempo de vida de cada token JWT emitido al iniciar sesión |
+| **Core** (`.env`) | `TOKEN_INTERNO` | ✅ | *(secreto compartido entre servicios)* | Header `x-servicio-token` para autenticar llamadas internas del Core a `notificaciones` y `pagos` |
+| **Core** (`.env`) | `NOTIFICACIONES_URL` | Opcional | `http://localhost:3602` | URL interna del microservicio de notificaciones (`http://notificaciones:3602` en Compose) |
+| **Core** (`.env`) | `PAGOS_URL` | Opcional | `http://localhost:3603` | URL interna del microservicio de pagos (`http://pagos:3603` en Compose) |
+| **Core** (`.env`) | `REDIS_URL` | Opcional | `redis://localhost:6379` | Conexión a Redis para cachear `recaudo-dia` (`redis://cache:6379` en Compose; degrada a Postgres si no está) |
+| **Core** (`.env`) | `TASAS_API_URL` | Opcional | `https://open.er-api.com/v6/latest/USD` | Endpoint externo de tasas de cambio USD → COP (timeout de `3 s`) |
+| **Core** (`.env`) | `MANTENIMIENTO` | Opcional | `false` | Si es `"true"`, bloquea temporalmente la API con `503 En mantenimiento` (excepto `/salud` y `/api-docs`) |
+| **Core** (`.env`) | `PUBLIC_URL` | Opcional | `https://tu-dominio.com` | URL pública HTTPS de producción para mostrarla en la lista de servidores de Swagger (`/api-docs`) |
+| **Notificaciones** (`servicios/notificaciones/.env`) | `PORT` | Opcional | `3602` | Puerto interno del microservicio de correos |
+| **Notificaciones** (`servicios/notificaciones/.env`) | `TOKEN_INTERNO` | ✅ | *(mismo valor que en Core)* | Rechaza con `401` cualquier petición sin `x-servicio-token` válido |
+| **Notificaciones** (`servicios/notificaciones/.env`) | `SMTP_HOST` / `SMTP_PORT` | Opcional | `smtp.ethereal.email` / `587` | Servidor y puerto SMTP para envío de confirmaciones y recibos |
+| **Notificaciones** (`servicios/notificaciones/.env`) | `SMTP_USER` / `SMTP_PASS` | Opcional | *(auto-provisionado en Ethereal)* | Credenciales SMTP; si se dejan los valores de ejemplo, crea cuenta de prueba automáticamente |
+| **Pagos** (`servicios/pagos/.env`) | `PORT` | Opcional | `3603` | Puerto interno de la pasarela de pagos de talanquera |
+| **Pagos** (`servicios/pagos/.env`) | `TOKEN_INTERNO` | ✅ | *(mismo valor que en Core)* | Solo el Core autenticado puede ordenar cobros o reembolsos |
+| **Pagos** (`servicios/pagos/.env`) | `LATENCIA_MS` | Opcional | `300` | Latencia simulada de autorización bancaria en milisegundos |
+| **Pagos** (`servicios/pagos/.env`) | `TOPE_TALANQUERA` | Opcional | `150000` | Monto máximo en COP aprobado en salida automática (`> 150000` responde `402`) |
+| **Gateway** (`servicios/gateway/.env`) | `PORT` | Opcional | `3600` | Único puerto público expuesto al exterior |
+| **Gateway** (`servicios/gateway/.env`) | `CORE_URL` | Opcional | `http://localhost:3601` | Destino del proxy para `/api`, `/api-docs`, `/socket.io`, `/imagenes` y paneles |
+| **Gateway** (`servicios/gateway/.env`) | `NOTIFICACIONES_URL` / `PAGOS_URL` | Opcional | `http://localhost:3602` / `:3603` | Usadas únicamente por `GET /salud` del Gateway para verificar salud distribuida |
 
 ---
 
@@ -133,12 +162,13 @@ Si prefieres ejecutar los cuatro procesos Node directamente en tu máquina con `
 | **Base de Datos y Esquema Prisma** | ✅ Implementado | 7 modelos en `prisma/schema.prisma` y 5 migraciones SQL versionadas en `prisma/migrations/`. |
 | **Seed Idempotente (`upsert`)** | ✅ Implementado | `prisma/seed.js` carga 3 usuarios, 6 espacios, 3 tarifas y 3 vehículos usando `upsert` (`ON CONFLICT DO UPDATE`). |
 | **Autenticación JWT y Bcrypt (`/api/auth`)** | ✅ Implementado | Contraseñas hasheadas con `bcrypt`, tokens firmados con `jsonwebtoken` y middlewares `autenticar` y `permitirRoles`. |
-| **Usuarios, Espacios y Vehículos** | ✅ Implementado | CRUD con filtros, paginación, `/api/vehiculos/mios`, control de propiedad y `select` público sin exponer `password`. |
-| **Reservas Transaccionales (`/api/reservas`)** | ✅ Implementado | Creación con `prisma.$transaction`, bloqueo atómico (`updateMany`), identidad desde `req.usuario.id` y paginación con `Promise.all`. |
+| **Usuarios, Espacios, Tarifas y Vehículos** | ✅ Implementado | CRUD completo en todas las entidades, filtros, paginación, `/api/vehiculos/mios`, control de propiedad y `select` público sin `password`. |
+| **Reservas Transaccionales (`/api/reservas`)** | ✅ Implementado | Creación con `prisma.$transaction`, bloqueo atómico (`updateMany`), edición/cancelación por dueño en estado `activa` y paginación con `Promise.all`. |
 | **Servicios Externos (Ethereal, Multer y API USD)** | ✅ Implementado | Correos asíncronos tras el commit con `.catch()`, fotos de placa con `multer` (`415`/`413`/`400`) y tasas USD con degradación elegante (`3 s`). |
 | **Tiempo Real con Socket.IO** | ✅ Implementado | Handshake autenticado con JWT, salas privadas `usuario:<id>` y `operadores` (nunca `io.emit` global) y paneles `cliente.html` / `admin.html`. |
 | **Microservicios y API Gateway (Semana 11)** | ✅ Implementado | `gateway` (`:3600`), `core` (`:3601`), `notificaciones` (`:3602`) y `pagos` (`:3603`) con `x-servicio-token`, timeouts, `/salud` y compensación Saga. |
 | **Docker Compose + Caché Redis (Semana 12)** | ✅ Implementado | `Dockerfile` por servicio, `docker-compose.yml` exponiendo solo `:3600`, volúmenes `datos_pg`/`fotos_placas` y reporte en Redis con invalidación automática. |
+| **Documentación OpenAPI / Swagger y Postman** | ✅ Implementado | Swagger UI interactivo en `/api-docs` (`/api-docs.json`) y colección Postman actualizada (69 peticiones en `docs/postman/`). |
 
 ---
 
@@ -272,32 +302,59 @@ El archivo [`prisma/seed.js`](prisma/seed.js) puebla la base de datos con **3 us
 
 ---
 
+## 🛡️ Seguridad y Protección de la API
+
+El diseño de seguridad del sistema aplica defensa en profundidad en cada capa (autenticación, autorización por rol y propiedad de recurso, validación de entrada, archivos, microservicios, WebSockets y secretos):
+
+| Capa / Amenaza mitigada | Medida implementada en el proyecto | Archivos clave |
+| --- | --- | --- |
+| **Contraseñas y enumeración de cuentas** | Hash con **`bcrypt` (factor de costo 10)** al crear o actualizar usuarios; `POST /api/auth/login` responde el mismo `401 Credenciales inválidas` tanto si el correo no existe como si la clave falla. | [`src/services/usuario.service.js`](src/services/usuario.service.js) |
+| **Exposición de datos sensibles** | Las consultas de `usuarios` usan siempre `select: camposPublicos` (y desestructuración defensiva en `formatearUsuario`), garantizando que el hash `password` jamás salga en respuestas JSON ni relaciones `include`. | [`src/services/usuario.service.js`](src/services/usuario.service.js), [`src/services/reserva.service.js`](src/services/reserva.service.js) |
+| **Autenticación Stateless (JWT)** | Tokens firmados con `JWT_SECRET` obligatorio (falla ruidosamente al arrancar si falta) y expiración acotada (`JWT_EXPIRA=4h`), verificados en [`autenticar`](src/middlewares/auth.js) (`401`) y en el handshake de Socket.IO. | [`src/middlewares/auth.js`](src/middlewares/auth.js), [`src/tiemporeal.js`](src/tiemporeal.js) |
+| **Anti-Escalación de Privilegios** | `POST /api/auth/registro` fuerza `rol: 'cliente'` ignorando cualquier campo `rol` enviado en el body; `PUT`/`PATCH /api/usuarios/:id` rechaza con `403` cualquier intento de un `cliente` por modificar su propio `rol`. | [`src/controllers/auth.controller.js`](src/controllers/auth.controller.js), [`src/services/usuario.service.js`](src/services/usuario.service.js) |
+| **Broken Access Control (RBAC + BOLA/IDOR)** | Separación estricta `401` (`autenticar`) vs. `403` (`permitirRoles`). La identidad sale exclusivamente de `req.usuario.id` del JWT (nunca del body). En vehículos y reservas ajenas, un `cliente` recibe `404` para no filtrar qué IDs existen; un `cliente` solo puede cancelar reservas propias que sigan en estado `activa`. | [`src/services/vehiculo.service.js`](src/services/vehiculo.service.js), [`src/services/reserva.service.js`](src/services/reserva.service.js), [`src/services/usuario.service.js`](src/services/usuario.service.js) |
+| **Validación en la frontera e Inyección SQL** | Todas las rutas validan `param`, `query` y `body` con **`express-validator`** antes de llegar al controlador (`400` con lista de campos inválidos). Todas las consultas de negocio usan **Prisma Client** parametrizado y montos monetarios en enteros (`Int`). | [`src/middlewares/validar.js`](src/middlewares/validar.js), [`src/routes/`](src/routes/) |
+| **Subida segura de archivos (Multer)** | En `POST /api/reservas/:id/foto-placa`, primero se ejecutan `autenticar`, `permitirRoles('administrador')` y validación del `:id` antes de procesar el archivo; se valida lista blanca MIME (`image/jpeg`, `image/png`, `image/webp` → `415`), tope de `2 MB` (`413`) y se renombra con **`crypto.randomUUID()`** para evitar Path Traversal. | [`src/middlewares/subirImagen.js`](src/middlewares/subirImagen.js), [`src/routes/reserva.routes.js`](src/routes/reserva.routes.js) |
+| **Aislamiento de red y seguridad entre microservicios** | En Docker Compose únicamente `gateway` publica el puerto `3600`; PostgreSQL, Redis, `core`, `notificaciones` y `pagos` viven en una red interna aislada. Además, `notificaciones` y `pagos` no tienen ruta en el proxy del Gateway y exigen el header `x-servicio-token` (`TOKEN_INTERNO`). | [`docker-compose.yml`](docker-compose.yml), [`servicios/gateway/src/server.js`](servicios/gateway/src/server.js), [`servicios/pagos/src/server.js`](servicios/pagos/src/server.js) |
+| **Resiliencia ante terceros lentos o caídos** | Todas las llamadas HTTP salientes usan `AbortSignal.timeout` (`2 s` en `/salud`, `3 s` en tasas USD y notificaciones, `5 s` en pagos) con degradación elegante o compensación Saga, evitando agotamiento de conexiones. | [`src/services/tasas.service.js`](src/services/tasas.service.js), [`src/clientes/`](src/clientes/) |
+| **Privacidad en WebSockets** | Socket.IO exige JWT válido antes de aceptar la conexión y asigna salas desde el servidor (`usuario:<id>` y `operadores`), sin usar jamás `io.emit` global. | [`src/tiemporeal.js`](src/tiemporeal.js) |
+| **Ocultamiento de errores internos y gestión de secretos** | El manejador central [`manejadorErrores`](src/middlewares/errores.js) devuelve mensajes limpios al cliente sin exponer *stack traces* ni detalles internos de PostgreSQL en errores `500`. Ningún `.env` está en el historial de Git. | [`src/middlewares/errores.js`](src/middlewares/errores.js), [`.gitignore`](.gitignore) |
+
+---
+
 ## 🔐 Política de Acceso (Endpoint × Rol)
 
 > **Regla de Oro de Identidad:** La identidad nunca se toma del body; siempre se deriva del JWT verificado (`req.usuario.id`). En recursos ajenos (`/api/reservas/:id`, `/api/vehiculos/:id`), a un `cliente` que no es dueño se le responde `404` para no revelar su existencia.
 
 | Método y Ruta | `Público` | `cliente` | `administrador` | Regla / Observación |
 | --- | :---: | :---: | :---: | --- |
-| `GET /` y `GET /salud` | ✅ | ✅ | ✅ | Estado general y salud distribuida de los servicios |
-| `POST /api/auth/registro` | ✅ | ✅ | ✅ | Crea cuenta con hash `bcrypt` y rol fijo `cliente` |
-| `POST /api/auth/login` | ✅ | ✅ | ✅ | Verifica credenciales y emite JWT firmado (`4h`) |
-| `GET /api/auth/perfil` / `POST /api/auth/logout` | ❌ (`401`) | ✅ | ✅ | Sesión del usuario autenticado |
+| `GET /`, `GET /salud`, `GET /api-docs` y `/api-docs.json` | ✅ | ✅ | ✅ | Metadatos, salud distribuida y documentación interactiva OpenAPI 3.0 |
+| `POST /api/auth/registro` | ✅ | ✅ | ✅ | Crea cuenta con hash `bcrypt` y rol fijo `cliente` (ignora `rol` en body) |
+| `POST /api/auth/login` | ✅ | ✅ | ✅ | Verifica credenciales con `bcrypt` y emite JWT firmado (`4h`) |
+| `GET /api/auth/perfil` / `POST /api/auth/logout` | ❌ (`401`) | ✅ | ✅ | Perfil propio derivado del JWT y cierre de sesión |
+| `GET` y `POST /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado y creación administrativa de usuarios sin exponer `password` |
+| `GET /api/usuarios/:id` | ❌ (`401`) | ✅ *(propio)* | ✅ *(todos)* | Si un `cliente` consulta otro `:id`, responde `403` |
+| `PUT` y `PATCH /api/usuarios/:id` | ❌ (`401`) | ✅ *(propio)* | ✅ *(todos)* | `cliente` solo edita su perfil y recibe `403` si intenta cambiar `rol` |
+| `DELETE /api/usuarios/:id` | ❌ (`401`) | ❌ (`403`) | ✅ | Impide auto-eliminación y valida que no tenga vehículos ni reservas (`409`) |
+| `POST /api/vehiculos` y `GET /api/vehiculos/mios` | ❌ (`401`) | ✅ | ✅ | Vehículos asociados automáticamente a `req.usuario.id` |
+| `GET`, `PUT`, `DELETE /api/vehiculos/:id` | ❌ (`401`) | ✅ *(dueño)* | ✅ *(todos)* | Verifica propiedad; responde `404` si pertenece a otro cliente |
+| `GET /api/vehiculos` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado global paginado y filtrable de vehículos |
 | `GET /api/espacios` y `GET /api/espacios/:id` | ✅ | ✅ | ✅ | Catálogo público de espacios (`?estado=...&tipo=...`) |
-| `GET /api/espacios/tarifas-usd` y `/:id/tarifa-usd` | ✅ | ✅ | ✅ | Tarifas en COP y USD con timeout de 3 s y degradación elegante |
-| `POST`, `PUT`, `DELETE /api/espacios...` | ❌ (`401`) | ❌ (`403`) | ✅ | Gestión de espacios e invalidación de caché |
-| `POST /api/reservas` | ❌ (`401`) | ✅ | ✅ | Reserva transaccional + correo asíncrono + Socket.IO + invalida caché |
-| `GET /api/reservas/mias` | ❌ (`401`) | ✅ | ✅ | Filtra exclusivamente por `req.usuario.id` |
+| `GET /api/espacios/tarifas-usd` y `/:id/tarifa-usd` | ✅ | ✅ | ✅ | Tarifas en COP y USD con timeout de `3 s` y degradación elegante |
+| `POST`, `PUT`, `DELETE /api/espacios...` | ❌ (`401`) | ❌ (`403`) | ✅ | Gestión administrativa de celdas e invalidación de caché Redis |
+| `GET /api/tarifas` y `GET /api/tarifas/:id` | ✅ | ✅ | ✅ | Consulta pública de tarifas vigentes por tipo de vehículo (`?tipo=...`) |
+| `POST`, `PUT`, `DELETE /api/tarifas...` | ❌ (`401`) | ❌ (`403`) | ✅ | CRUD de tarifas en pesos enteros (protege tarifas usadas en reservas `409`) |
+| `POST /api/reservas` | ❌ (`401`) | ✅ | ✅ | Reserva transaccional atómica + correo asíncrono + Socket.IO + invalida caché |
+| `GET /api/reservas/mias` | ❌ (`401`) | ✅ | ✅ | Filtra exclusivamente por `req.usuario.id` del JWT |
 | `GET /api/reservas/:id` y `/:id/recibo-usd` | ❌ (`401`) | ✅ *(dueño)* | ✅ *(todas)* | Si no es dueño ni `administrador`, responde `404` |
+| `PUT /api/reservas/:id` | ❌ (`401`) | ✅ *(dueño)* | ✅ *(todas)* | Permite editar `vehiculoId`/`fechas` únicamente si la reserva está `activa` |
+| `PATCH /api/reservas/:id/cancelar` | ❌ (`401`) | ✅ *(dueño)* | ✅ *(todas)* | `cliente` dueño cancela solo si sigue `activa`; libera espacios e invalida caché |
 | `GET /api/reservas` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado global paginado de todas las reservas |
-| `POST /api/reservas/:id/foto-placa` | ❌ (`401`) | ❌ (`403`) | ✅ | Registra ingreso y sube foto con Multer (`JPG`/`PNG`/`WebP`, máx. 2 MB) |
-| `POST /api/reservas/:id/salida` | ❌ (`401`) | ❌ (`403`) | ✅ | Cobra en `pagos`, libera celda, envía recibo, emite socket e invalida caché |
-| `PATCH /api/reservas/:id/estado` | ❌ (`401`) | ❌ (`403`) | ✅ | Cambia estado (`en_curso`, `completada`, `cancelada`) e invalida caché |
-| `GET /api/reportes/recaudo-dia` | ❌ (`401`) | ❌ (`403`) | ✅ | Reporte consolidado del día cacheado 60 s en Redis (`cache` / `postgres`) |
-| `GET` y `POST /api/usuarios` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado y creación de usuarios sin exponer `password` |
-| `GET /api/usuarios/:id` | ❌ (`401`) | ✅ *(propio)* | ✅ *(todos)* | Si un `cliente` pide otro `:id`, responde `403` |
-| `POST /api/vehiculos` y `GET /api/vehiculos/mios` | ❌ (`401`) | ✅ | ✅ | Vehículos asociados a `req.usuario.id` |
-| `GET`, `PUT`, `DELETE /api/vehiculos/:id` | ❌ (`401`) | ✅ *(dueño)* | ✅ *(todos)* | Verifica propiedad; responde `404` si es ajeno |
-| `GET /api/vehiculos` | ❌ (`401`) | ❌ (`403`) | ✅ | Listado global paginado de vehículos |
+| `POST /api/reservas/:id/foto-placa` | ❌ (`401`) | ❌ (`403`) | ✅ | Registra ingreso y sube foto con Multer (`JPG`/`PNG`/`WebP`, máx. `2 MB`) |
+| `POST /api/reservas/:id/salida` | ❌ (`401`) | ❌ (`403`) | ✅ | Cobra en `pagos` (+ Saga), libera celda, envía recibo, emite socket e invalida caché |
+| `PATCH /api/reservas/:id/estado` | ❌ (`401`) | ❌ (`403`) | ✅ | Cambia estado operativo (`en_curso`, `completada`, `cancelada`) e invalida caché |
+| `DELETE /api/reservas/:id` | ❌ (`401`) | ❌ (`403`) | ✅ | Elimina en transacción una reserva que ya esté en estado `cancelada` |
+| `GET /api/reportes/recaudo-dia` | ❌ (`401`) | ❌ (`403`) | ✅ | Reporte consolidado del día cacheado `60 s` en Redis (`cache` / `postgres`) |
 
 ---
 
