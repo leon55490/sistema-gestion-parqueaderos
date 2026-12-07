@@ -140,6 +140,7 @@ Ningún archivo `.env` se versiona en Git (están excluidos en [`.gitignore`](.g
 | **Core** (`.env`) | `REDIS_URL` | Opcional | `redis://localhost:6379` | Conexión a Redis para cachear `recaudo-dia` (`redis://cache:6379` en Compose; degrada a Postgres si no está) |
 | **Core** (`.env`) | `TASAS_API_URL` | Opcional | `https://open.er-api.com/v6/latest/USD` | Endpoint externo de tasas de cambio USD → COP (timeout de `3 s`) |
 | **Core** (`.env`) | `MANTENIMIENTO` | Opcional | `false` | Si es `"true"`, bloquea temporalmente la API con `503 En mantenimiento` (excepto `/salud` y `/api-docs`) |
+| **Core** (`.env`) | `ORIGENES_PERMITIDOS` | Opcional | `http://localhost:3600,http://localhost:3601,http://localhost:5173` | Lista blanca estricta de orígenes permitidos en CORS para Express y Socket.IO |
 | **Core** (`.env`) | `PUBLIC_URL` | Opcional | `https://tu-dominio.com` | URL pública HTTPS de producción para mostrarla en la lista de servidores de Swagger (`/api-docs`) |
 | **Notificaciones** (`servicios/notificaciones/.env`) | `PORT` | Opcional | `3602` | Puerto interno del microservicio de correos |
 | **Notificaciones** (`servicios/notificaciones/.env`) | `TOKEN_INTERNO` | ✅ | *(mismo valor que en Core)* | Rechaza con `401` cualquier petición sin `x-servicio-token` válido |
@@ -152,6 +153,8 @@ Ningún archivo `.env` se versiona en Git (están excluidos en [`.gitignore`](.g
 | **Gateway** (`servicios/gateway/.env`) | `PORT` | Opcional | `3600` | Único puerto público expuesto al exterior |
 | **Gateway** (`servicios/gateway/.env`) | `CORE_URL` | Opcional | `http://localhost:3601` | Destino del proxy para `/api`, `/api-docs`, `/socket.io`, `/imagenes` y paneles |
 | **Gateway** (`servicios/gateway/.env`) | `NOTIFICACIONES_URL` / `PAGOS_URL` | Opcional | `http://localhost:3602` / `:3603` | Usadas únicamente por `GET /salud` del Gateway para verificar salud distribuida |
+| **Gateway** (`servicios/gateway/.env`) | `ORIGENES_PERMITIDOS` | Opcional | `http://localhost:3600,http://localhost:3601,http://localhost:5173` | Lista blanca estricta de orígenes permitidos en CORS en la frontera pública |
+| **Gateway** (`servicios/gateway/.env`) | `TRUST_PROXY` | Opcional | `1` *(solo detrás de balanceador TLS)* | Si es `"1"` en Render/Railway, cuenta la IP real del cliente a 1 salto controlado |
 
 ---
 
@@ -168,6 +171,7 @@ Ningún archivo `.env` se versiona en Git (están excluidos en [`.gitignore`](.g
 | **Tiempo Real con Socket.IO** | ✅ Implementado | Handshake autenticado con JWT, salas privadas `usuario:<id>` y `operadores` (nunca `io.emit` global) y paneles `cliente.html` / `admin.html`. |
 | **Microservicios y API Gateway (Semana 11)** | ✅ Implementado | `gateway` (`:3600`), `core` (`:3601`), `notificaciones` (`:3602`) y `pagos` (`:3603`) con `x-servicio-token`, timeouts, `/salud` y compensación Saga. |
 | **Docker Compose + Caché Redis (Semana 12)** | ✅ Implementado | `Dockerfile` por servicio, `docker-compose.yml` exponiendo solo `:3600`, volúmenes `datos_pg`/`fotos_placas` y reporte en Redis con invalidación automática. |
+| **Hardening de Seguridad OWASP (Semana 14)** | ✅ Implementado | `helmet`, `cors` con lista blanca (`ORIGENES_PERMITIDOS` en Express y Socket.IO), `express-rate-limit` en Gateway (`300/min` global y `10/15min` en login) y `.escape()` contra XSS. |
 | **Documentación OpenAPI / Swagger y Postman** | ✅ Implementado | Swagger UI interactivo en `/api-docs` (`/api-docs.json`) y colección Postman actualizada (69 peticiones en `docs/postman/`). |
 
 ---
@@ -302,23 +306,53 @@ El archivo [`prisma/seed.js`](prisma/seed.js) puebla la base de datos con **3 us
 
 ---
 
-## 🛡️ Seguridad y Protección de la API
+## 🛡️ Seguridad y Protección de la API (Semana 14 — Hardening OWASP)
 
-El diseño de seguridad del sistema aplica defensa en profundidad en cada capa (autenticación, autorización por rol y propiedad de recurso, validación de entrada, archivos, microservicios, WebSockets y secretos):
+El diseño de seguridad del sistema aplica defensa en profundidad alineada con **OWASP Top 10** en cada capa (frontera del API Gateway, Core REST, PostgreSQL/Prisma, subida de archivos, WebSockets y secretos):
 
-| Capa / Amenaza mitigada | Medida implementada en el proyecto | Archivos clave |
+| Capa / Riesgo OWASP mitigado | Medida implementada en el proyecto | Archivos clave |
 | --- | --- | --- |
-| **Contraseñas y enumeración de cuentas** | Hash con **`bcrypt` (factor de costo 10)** al crear o actualizar usuarios; `POST /api/auth/login` responde el mismo `401 Credenciales inválidas` tanto si el correo no existe como si la clave falla. | [`src/services/usuario.service.js`](src/services/usuario.service.js) |
-| **Exposición de datos sensibles** | Las consultas de `usuarios` usan siempre `select: camposPublicos` (y desestructuración defensiva en `formatearUsuario`), garantizando que el hash `password` jamás salga en respuestas JSON ni relaciones `include`. | [`src/services/usuario.service.js`](src/services/usuario.service.js), [`src/services/reserva.service.js`](src/services/reserva.service.js) |
-| **Autenticación Stateless (JWT)** | Tokens firmados con `JWT_SECRET` obligatorio (falla ruidosamente al arrancar si falta) y expiración acotada (`JWT_EXPIRA=4h`), verificados en [`autenticar`](src/middlewares/auth.js) (`401`) y en el handshake de Socket.IO. | [`src/middlewares/auth.js`](src/middlewares/auth.js), [`src/tiemporeal.js`](src/tiemporeal.js) |
-| **Anti-Escalación de Privilegios** | `POST /api/auth/registro` fuerza `rol: 'cliente'` ignorando cualquier campo `rol` enviado en el body; `PUT`/`PATCH /api/usuarios/:id` rechaza con `403` cualquier intento de un `cliente` por modificar su propio `rol`. | [`src/controllers/auth.controller.js`](src/controllers/auth.controller.js), [`src/services/usuario.service.js`](src/services/usuario.service.js) |
-| **Broken Access Control (RBAC + BOLA/IDOR)** | Separación estricta `401` (`autenticar`) vs. `403` (`permitirRoles`). La identidad sale exclusivamente de `req.usuario.id` del JWT (nunca del body). En vehículos y reservas ajenas, un `cliente` recibe `404` para no filtrar qué IDs existen; un `cliente` solo puede cancelar reservas propias que sigan en estado `activa`. | [`src/services/vehiculo.service.js`](src/services/vehiculo.service.js), [`src/services/reserva.service.js`](src/services/reserva.service.js), [`src/services/usuario.service.js`](src/services/usuario.service.js) |
-| **Validación en la frontera e Inyección SQL** | Todas las rutas validan `param`, `query` y `body` con **`express-validator`** antes de llegar al controlador (`400` con lista de campos inválidos). Todas las consultas de negocio usan **Prisma Client** parametrizado y montos monetarios en enteros (`Int`). | [`src/middlewares/validar.js`](src/middlewares/validar.js), [`src/routes/`](src/routes/) |
-| **Subida segura de archivos (Multer)** | En `POST /api/reservas/:id/foto-placa`, primero se ejecutan `autenticar`, `permitirRoles('administrador')` y validación del `:id` antes de procesar el archivo; se valida lista blanca MIME (`image/jpeg`, `image/png`, `image/webp` → `415`), tope de `2 MB` (`413`) y se renombra con **`crypto.randomUUID()`** para evitar Path Traversal. | [`src/middlewares/subirImagen.js`](src/middlewares/subirImagen.js), [`src/routes/reserva.routes.js`](src/routes/reserva.routes.js) |
-| **Aislamiento de red y seguridad entre microservicios** | En Docker Compose únicamente `gateway` publica el puerto `3600`; PostgreSQL, Redis, `core`, `notificaciones` y `pagos` viven en una red interna aislada. Además, `notificaciones` y `pagos` no tienen ruta en el proxy del Gateway y exigen el header `x-servicio-token` (`TOKEN_INTERNO`). | [`docker-compose.yml`](docker-compose.yml), [`servicios/gateway/src/server.js`](servicios/gateway/src/server.js), [`servicios/pagos/src/server.js`](servicios/pagos/src/server.js) |
-| **Resiliencia ante terceros lentos o caídos** | Todas las llamadas HTTP salientes usan `AbortSignal.timeout` (`2 s` en `/salud`, `3 s` en tasas USD y notificaciones, `5 s` en pagos) con degradación elegante o compensación Saga, evitando agotamiento de conexiones. | [`src/services/tasas.service.js`](src/services/tasas.service.js), [`src/clientes/`](src/clientes/) |
-| **Privacidad en WebSockets** | Socket.IO exige JWT válido antes de aceptar la conexión y asigna salas desde el servidor (`usuario:<id>` y `operadores`), sin usar jamás `io.emit` global. | [`src/tiemporeal.js`](src/tiemporeal.js) |
-| **Ocultamiento de errores internos y gestión de secretos** | El manejador central [`manejadorErrores`](src/middlewares/errores.js) devuelve mensajes limpios al cliente sin exponer *stack traces* ni detalles internos de PostgreSQL en errores `500`. Ningún `.env` está en el historial de Git. | [`src/middlewares/errores.js`](src/middlewares/errores.js), [`.gitignore`](.gitignore) |
+| **Security Misconfiguration (`helmet`)** | `helmet()` activo tanto en el **API Gateway (`:3600`)** como en el **Core (`:3601`)**: oculta `X-Powered-By`, activa `X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `X-Frame-Options: SAMEORIGIN` y `Content-Security-Policy` restringida a `'self'` + WebSockets. | [`servicios/gateway/src/server.js`](servicios/gateway/src/server.js), [`src/app.js`](src/app.js) |
+| **Security Misconfiguration (`CORS` estricto)** | Lista blanca explícita mediante `ORIGENES_PERMITIDOS` (nunca `'*'`) sincronizada en **Gateway**, **Core Express** y **Socket.IO** (`tiemporeal.js`), permitiendo solo `GET, POST, PUT, PATCH, DELETE` y headers `Content-Type, Authorization`. | [`servicios/gateway/src/server.js`](servicios/gateway/src/server.js), [`src/app.js`](src/app.js), [`src/tiemporeal.js`](src/tiemporeal.js) |
+| **Identification & Auth Failures (`Rate Limiting` en Gateway)** | `express-rate-limit` configurado **en el API Gateway y NO en el Core** (sin `trust proxy` en el Core para que ningún atacante pueda falsificar `X-Forwarded-For`): limitador global de **300 req/min** por IP y limitador estricto en `/api/auth/login` de **10 intentos cada 15 min** (`429 Too Many Requests`). | [`servicios/gateway/src/server.js`](servicios/gateway/src/server.js) |
+| **Injection & Stored XSS (`.escape()` + Prisma)** | Cero SQL concatenado (`0` usos de `$queryRawUnsafe` en `src/`). Sanitización `.escape()` + longitud máxima en todos los campos de texto libre (`nombre`, `numero`, `ubicacion`, `placa`, `marca`, `modelo`, `color`), escape HTML en `ping-operador` de Socket.IO y en `cliente.html`/`admin.html`, y tope `express.json({ limit: '100kb' })`. | [`src/routes/`](src/routes/), [`src/tiemporeal.js`](src/tiemporeal.js), [`public/`](public/) |
+| **Cryptographic Failures (`bcrypt` + exclusión de `password`)** | Contraseñas hasheadas exclusivamente con **`bcrypt` (factor de costo 10)** y verificadas únicamente con `bcrypt.compare`; `POST /api/auth/login` devuelve el mismo `401 Credenciales inválidas` contra enumeración de correos. Todas las lecturas e `include` de usuarios usan `select: camposPublicos`. | [`src/services/usuario.service.js`](src/services/usuario.service.js), [`src/services/reserva.service.js`](src/services/reserva.service.js), [`src/services/vehiculo.service.js`](src/services/vehiculo.service.js) |
+| **Broken Access Control (RBAC + BOLA/IDOR + Anti-Escalación)** | Separación `401` (`autenticar`) vs. `403` (`permitirRoles`). Identidad derivada siempre de `req.usuario.id` del JWT. `/api/auth/registro` fuerza `rol: 'cliente'`; `PUT`/`PATCH /api/usuarios/:id` bloquea con `403` cambios de rol por clientes; recursos ajenos (`/api/vehiculos/:id`, `/api/reservas/:id`) responden `404`. | [`src/middlewares/auth.js`](src/middlewares/auth.js), [`src/controllers/auth.controller.js`](src/controllers/auth.controller.js), [`src/services/`](src/services/) |
+| **Subida segura de archivos (`Multer`)** | Autenticación, rol `administrador` y validación de `:id` antes de procesar el stream; lista blanca MIME (`JPG`/`PNG`/`WebP` → `415`), límite `2 MB` (`413`), renombrado con `crypto.randomUUID()` y eliminación automática (`fs.unlink`) de archivos huérfanos si la reserva no existe o ya finalizó. | [`src/middlewares/subirImagen.js`](src/middlewares/subirImagen.js), [`src/controllers/reserva.controller.js`](src/controllers/reserva.controller.js) |
+| **Aislamiento de red, microservicios y secretos** | Solo `gateway` expone `:3600` en Docker Compose; `notificaciones` y `pagos` viven en red privada y exigen `x-servicio-token`; timeouts `AbortSignal.timeout` (`2s`/`3s`/`5s`); ningún `.env` en el historial de Git y errores `500` sin *stack traces*. | [`docker-compose.yml`](docker-compose.yml), [`src/middlewares/errores.js`](src/middlewares/errores.js), [`.gitignore`](.gitignore) |
+
+### ✅ Checklist de Hardening (Evidencia Semana 14)
+
+| # | Control | Estado | Verificado con / Evidencia en Parqueaderos |
+| :---: | --- | :---: | --- |
+| **1** | Sin SQL concatenado (solo Prisma / `$queryRaw` etiquetado) | ✅ | Búsqueda en `src/` y `servicios/`: `0` resultados de `$queryRawUnsafe` / `$executeRawUnsafe`; único SQL crudo es ``prisma.$queryRaw`SELECT 1` `` en `/salud`. |
+| **2** | Validación + `.escape()` en todo campo de texto | ✅ | Petición con `<script>alert(1)</script>` en `nombre`, `numero`, `ubicacion`, `placa`, `marca`, `modelo` y `color`: se almacena neutralizado como `&lt;script&gt;alert(1)&lt;&#x2F;script&gt;`. |
+| **3** | CORS con lista blanca (Express y Socket.IO) | ✅ | Variable `ORIGENES_PERMITIDOS` en Gateway, Core y `tiemporeal.js`: `Origin: https://sitio-atacante.com` omite `Access-Control-Allow-Origin` (bloqueado por el navegador); origen permitido responde `200`. |
+| **4** | `helmet` activo | ✅ | `curl -I http://localhost:3600/`: desapareció `X-Powered-By` y están activos `X-Content-Type-Options: nosniff`, `Strict-Transport-Security`, `X-Frame-Options: SAMEORIGIN` y `Content-Security-Policy`. |
+| **5** | Rate limit global + estricto en login (en el Gateway) | ✅ | Bucle de 12 intentos fallidos a `POST http://localhost:3600/api/auth/login`: intentos `1–10` responden `401` (con headers `RateLimit-*`) e intentos `11–12` responden **`429 Too Many Requests`**. |
+| **6** | `passwordHash` jamás en respuestas | ✅ | Revisión de `/api/auth/*`, `/api/usuarios*`, `/api/vehiculos*` y `/api/reservas*`: todos usan `select: camposPublicos` y `formatearUsuario` excluye `password`. |
+| **7** | `401` vs `403` correctos en toda la política de acceso | ✅ | Verificado en las 42 operaciones (y 69 peticiones de la colección Postman): sin/mal token → `401`; token de `cliente` en ruta de `administrador` o intento de cambiar `rol` → `403`. |
+| **8** | Secretos solo en `.env` / variables de entorno | ✅ | `git ls-files` y `git log --all` confirman `0` archivos `.env` en el repositorio, 4 plantillas `.env.example` limpias y `0` claves quemadas en `src/` ni `servicios/`. |
+| **9** | "Mis recursos" filtrados por `req.usuario.id` | ✅ | Con el JWT de Carlos (`id: 2`), `/api/vehiculos/mios` y `/api/reservas/mias` solo devuelven sus registros, `GET /api/vehiculos/3` (de María) responde `404` y `GET /api/usuarios/1` responde `403`. |
+
+#### Comandos rápidos para reproducir la evidencia del Hardening (con el sistema arriba en `:3600`)
+
+```bash
+# 1. Verificar cabeceras de Helmet (sin X-Powered-By, con nosniff y HSTS)
+curl.exe -I -s http://localhost:3600/
+
+# 2. Verificar CORS: origen no autorizado vs. origen en lista blanca
+curl.exe -I -s -H "Origin: https://sitio-atacante.com" http://localhost:3600/api/espacios
+curl.exe -I -s -H "Origin: http://localhost:5173" http://localhost:3600/api/espacios
+
+# 3. Verificar freno de fuerza bruta en login (intentos 1-10 -> 401 | intentos 11-12 -> 429)
+for i in $(seq 1 12); do
+  curl -s -o /dev/null -w "intento $i: %{http_code}\n" \
+    -X POST http://localhost:3600/api/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"correo": "x@x.co", "password": "mala"}'
+done
+```
 
 ---
 

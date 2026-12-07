@@ -110,11 +110,11 @@ export async function login({ correo, password }) {
     throw noAutorizado('Credenciales inválidas');
   }
 
-  // Verificación con bcrypt.compare (con soporte transparente si aún hubiera una fila previa sin hashear)
-  const esHashBcrypt = typeof usuario.password === 'string' && usuario.password.startsWith('$2');
-  const coincide = esHashBcrypt
-    ? await bcrypt.compare(password, usuario.password)
-    : usuario.password === password;
+  // Verificación estricta con bcrypt.compare (nunca se aceptan contraseñas en texto plano)
+  if (typeof usuario.password !== 'string' || !usuario.password.startsWith('$2')) {
+    throw noAutorizado('Credenciales inválidas');
+  }
+  const coincide = await bcrypt.compare(password, usuario.password);
 
   if (!coincide) {
     throw noAutorizado('Credenciales inválidas');

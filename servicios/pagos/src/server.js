@@ -3,7 +3,8 @@ import 'dotenv/config';
 import express from 'express';
 
 const app = express();
-app.use(express.json());
+app.disable('x-powered-by');
+app.use(express.json({ limit: '100kb' }));
 
 app.get('/salud', (_req, res) => res.json({ servicio: 'pagos', ok: true }));
 

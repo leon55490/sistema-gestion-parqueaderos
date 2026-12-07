@@ -229,11 +229,21 @@
     }
 
     function pintarCeldaHTML(espacio) {
+      const escapar = (v) =>
+        String(v ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
       const icono = espacio.tipo === 'moto' ? '🏍️' : espacio.tipo === 'bicicleta' ? '🚲' : '🚗';
+      const estadoSeguro = ['libre', 'reservado', 'ocupado', 'mantenimiento'].includes(espacio.estado)
+        ? espacio.estado
+        : 'libre';
       return `
-        <div class="celda-numero">${icono} ${espacio.numero}</div>
-        <div class="celda-ubicacion">${espacio.ubicacion}</div>
-        <span class="celda-badge bg-${espacio.estado}" id="badge-celda-${espacio.id}">${espacio.estado}</span>
+        <div class="celda-numero">${icono} ${escapar(espacio.numero)}</div>
+        <div class="celda-ubicacion">${escapar(espacio.ubicacion)}</div>
+        <span class="celda-badge bg-${estadoSeguro}" id="badge-celda-${Number(espacio.id)}">${escapar(espacio.estado)}</span>
       `;
     }
 

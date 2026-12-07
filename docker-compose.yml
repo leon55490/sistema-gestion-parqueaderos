@@ -4,9 +4,9 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: parqueaderos
-      POSTGRES_PASSWORD: secreto123
-      POSTGRES_DB: parqueaderos
+      POSTGRES_USER: ${POSTGRES_USER:-parqueaderos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secreto123}
+      POSTGRES_DB: ${POSTGRES_DB:-parqueaderos}
     volumes:
       - datos_pg:/var/lib/postgresql/data # los datos sobreviven a los contenedores
     healthcheck: # verifica que PostgreSQL ya acepta conexiones antes de arrancar el core
@@ -24,7 +24,7 @@ services:
     build: . # el Dockerfile de la raíz
     env_file: .env # JWT_SECRET, TOKEN_INTERNO, TASAS_API_URL… (en ejecución, nunca en la imagen)
     environment: # URLs internas de la red de Docker Compose (ganan sobre las de localhost del .env)
-      DATABASE_URL: postgresql://parqueaderos:secreto123@db:5432/parqueaderos
+      DATABASE_URL: postgresql://${POSTGRES_USER:-parqueaderos}:${POSTGRES_PASSWORD:-secreto123}@db:5432/${POSTGRES_DB:-parqueaderos}
       REDIS_URL: redis://cache:6379
       NOTIFICACIONES_URL: http://notificaciones:3602
       PAGOS_URL: http://pagos:3603

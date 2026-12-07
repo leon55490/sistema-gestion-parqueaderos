@@ -364,6 +364,15 @@
     let socketActual = null;
     const PASOS_FLUJO = ['activa', 'en_curso', 'completada'];
 
+    function escaparHtml(valor) {
+      return String(valor ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     const ICONOS_ESTADO = {
       activa: '📅 RESERVA ACTIVA',
       en_curso: '🅿️ VEHÍCULO EN PARQUEADERO',
@@ -450,13 +459,15 @@
       li.className = 'reserva-card' + (fueActualizadaEnVivo ? ' actualizado-flash' : '');
       li.dataset.estado = reserva.estado;
 
-      const placa = reserva.vehiculos?.placa ?? reserva.placa ?? 'Sin placa';
-      const celdas = (reserva.reserva_espacio || [])
-        .map((re) => re.espacios?.numero)
-        .filter(Boolean)
-        .join(', ') || (reserva.espacios || []).map((e) => e.numero || e).join(', ') || '-';
+      const placa = escaparHtml(reserva.vehiculos?.placa ?? reserva.placa ?? 'Sin placa');
+      const celdas = escaparHtml(
+        (reserva.reserva_espacio || [])
+          .map((re) => re.espacios?.numero)
+          .filter(Boolean)
+          .join(', ') || (reserva.espacios || []).map((e) => e.numero || e).join(', ') || '-'
+      );
       const enlaceFoto = reserva.foto_placa_url
-        ? ` · <a href="${reserva.foto_placa_url}" target="_blank">📸 Ver foto placa</a>`
+        ? ` · <a href="${encodeURI(reserva.foto_placa_url)}" target="_blank" rel="noopener noreferrer">📸 Ver foto placa</a>`
         : '';
 
       li.innerHTML = `

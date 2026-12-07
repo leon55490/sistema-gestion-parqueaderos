@@ -26,9 +26,15 @@ router.get(
 router.post(
   '/',
   permitirRoles('administrador'),
-  body('nombre').trim().notEmpty().withMessage('El nombre es obligatorio'),
+  body('nombre')
+    .trim()
+    .notEmpty()
+    .withMessage('El nombre es obligatorio')
+    .isLength({ max: 80 })
+    .withMessage('El nombre no puede superar 80 caracteres')
+    .escape(),
   body('correo').trim().notEmpty().isEmail().withMessage('El correo no es válido').normalizeEmail(),
-  body('password').isString().isLength({ min: 6 }).withMessage('La contraseña debe tener al menos 6 caracteres'),
+  body('password').isString().isLength({ min: 6, max: 128 }).withMessage('La contraseña debe tener entre 6 y 128 caracteres'),
   body('rol').optional().trim().isIn(['cliente', 'administrador']).withMessage('El rol debe ser cliente o administrador'),
   validar,
   usuarioController.crear
@@ -36,9 +42,16 @@ router.post(
 
 const reglasActualizarUsuario = [
   param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
-  body('nombre').optional().trim().notEmpty().withMessage('El nombre no puede estar vacío'),
+  body('nombre')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('El nombre no puede estar vacío')
+    .isLength({ max: 80 })
+    .withMessage('El nombre no puede superar 80 caracteres')
+    .escape(),
   body('correo').optional().trim().isEmail().withMessage('El correo no es válido').normalizeEmail(),
-  body('password').optional().isString().isLength({ min: 6 }).withMessage('La contraseña debe tener al menos 6 caracteres'),
+  body('password').optional().isString().isLength({ min: 6, max: 128 }).withMessage('La contraseña debe tener entre 6 y 128 caracteres'),
   body('rol').optional().trim().isIn(['cliente', 'administrador']).withMessage('El rol debe ser cliente o administrador'),
 ];
 

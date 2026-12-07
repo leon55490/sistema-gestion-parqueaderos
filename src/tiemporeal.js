@@ -6,9 +6,28 @@ import { obtenerJwtSecret } from './middlewares/auth.js';
 
 let io = null; // instancia única; los services la usan solo mediante las funciones exportadas abajo
 
+function escaparHtml(texto) {
+  return texto
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function iniciarTiempoReal(servidorHttp) {
+  const origenesPermitidos = (
+    process.env.ORIGENES_PERMITIDOS ?? 'http://localhost:3600,http://localhost:3601,http://localhost:5173'
+  )
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   io = new Server(servidorHttp, {
-    cors: { origin: '*' }, // en la semana 14 se restringe al origen del frontend
+    cors: {
+      origin: origenesPermitidos, // Semana 14: lista blanca estricta (misma variable que Express)
+      methods: ['GET', 'POST'],
+    },
   });
 
   // Middleware de Socket.IO: corre UNA vez en el handshake antes de aceptar la conexión.
@@ -41,12 +60,12 @@ export function iniciarTiempoReal(servidorHttp) {
 
     console.log(`🔌 Conectado: usuario ${id} (${rol})`);
 
-    // Comunicación cliente -> cabina de operadores: el remitente "de" sale siempre del JWT
+    // Comunicación cliente -> cabina de operadores: el remitente "de" sale siempre del JWT y el texto se sanea contra XSS
     socket.on('ping-operador', (texto) => {
       if (typeof texto !== 'string') return;
-      const mensaje = texto.trim().slice(0, 200);
-      if (!mensaje) return;
-      io.to('operadores').emit('mensaje-cliente', { de: id, mensaje });
+      const limpio = texto.trim().slice(0, 200);
+      if (!limpio) return;
+      io.to('operadores').emit('mensaje-cliente', { de: id, mensaje: escaparHtml(limpio) });
     });
 
     socket.on('disconnect', () => {

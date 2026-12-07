@@ -1,4 +1,5 @@
 // src/controllers/reserva.controller.js — traduce HTTP ↔ negocio (mismo patrón de CampusEats)
+import fs from 'node:fs/promises';
 import * as servicio from '../services/reserva.service.js';
 import { precioEnDolares } from '../services/tasas.service.js';
 
@@ -70,6 +71,10 @@ export async function subirFotoPlaca(req, res, next) {
     );
     res.json(reserva);
   } catch (error) {
+    // Hardening: si la reserva no existe (404) o ya finalizó (409), eliminamos el archivo huérfano del disco
+    if (req.file?.path) {
+      await fs.unlink(req.file.path).catch(() => {});
+    }
     next(error);
   }
 }

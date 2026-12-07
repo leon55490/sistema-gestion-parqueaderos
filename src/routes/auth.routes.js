@@ -9,9 +9,15 @@ import { validar } from '../middlewares/validar.js';
 const router = Router();
 
 const reglasRegistro = [
-  body('nombre').trim().notEmpty().withMessage('El nombre es obligatorio'),
+  body('nombre')
+    .trim()
+    .notEmpty()
+    .withMessage('El nombre es obligatorio')
+    .isLength({ max: 80 })
+    .withMessage('El nombre no puede superar 80 caracteres')
+    .escape(),
   body('correo').trim().notEmpty().isEmail().withMessage('El formato del correo electrónico no es válido').normalizeEmail(),
-  body('password').isString().isLength({ min: 6 }).withMessage('La contraseña debe tener al menos 6 caracteres'),
+  body('password').isString().isLength({ min: 6, max: 128 }).withMessage('La contraseña debe tener entre 6 y 128 caracteres'),
 ];
 
 const reglasLogin = [

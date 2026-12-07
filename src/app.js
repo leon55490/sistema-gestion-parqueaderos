@@ -2,6 +2,8 @@
 // Configura Express y los middlewares (sin arrancar el servidor)
 
 import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
 import morgan from 'morgan';
 import swaggerUi from 'swagger-ui-express';
 import { prisma } from './db.js';
@@ -23,20 +25,45 @@ BigInt.prototype.toJSON = function () {
   return Number(this);
 };
 
-// CORS para permitir peticiones desde el frontend (Vite)
-app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-api-key');
-  if (req.method === 'OPTIONS') {
-    return res.sendStatus(204);
-  }
-  next();
-});
+// Semana 14 — Hardening de seguridad:
+// 1. CORS con lista blanca estricta desde variable de entorno (nunca '*')
+const origenesPermitidos = (
+  process.env.ORIGENES_PERMITIDOS ?? 'http://localhost:3600,http://localhost:3601,http://localhost:5173'
+)
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: origenesPermitidos,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
+
+// 2. Helmet: cabeceras HTTP de seguridad (oculta X-Powered-By, X-Content-Type-Options: nosniff, HSTS, etc.)
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        connectSrc: ["'self'", 'ws:', 'wss:'],
+      },
+    },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
+
+// Nota de arquitectura (Semana 14): express-rate-limit vive en el API Gateway (servicios/gateway)
+// y NO se habilita "trust proxy" en el Core para impedir evasión falsificando X-Forwarded-For.
 
 // Middlewares globales
 app.use(morgan('dev')); // Logger
-app.use(express.json()); // Parseo automático del body a JSON
+app.use(express.json({ limit: '100kb' })); // Parseo automático de JSON con límite contra abuso de memoria
 // Semana 9: las fotos de las placas subidas al ingresar se sirven como archivos estáticos
 app.use('/imagenes/placas', express.static('uploads/placas'));
 // Semana 10: páginas de demostración de tiempo real (cliente.html, admin.html)

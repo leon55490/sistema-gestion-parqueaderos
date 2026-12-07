@@ -10,7 +10,14 @@ const router = Router();
 
 const reglasFiltroVehiculos = [
   query('tipo').optional().isIn(TIPOS_VALIDOS).withMessage(`tipo debe ser uno de: ${TIPOS_VALIDOS.join(', ')}`),
-  query('placa').optional().trim().notEmpty().withMessage('El filtro de placa no puede estar vacío'),
+  query('placa')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('El filtro de placa no puede estar vacío')
+    .isLength({ max: 30 })
+    .withMessage('El filtro de placa no puede superar 30 caracteres')
+    .escape(),
   query('pagina').optional().isInt({ min: 1 }).withMessage('pagina debe ser ≥ 1'),
   query('porPagina').optional().isInt({ min: 1, max: 50 }).withMessage('porPagina va de 1 a 50'),
 ];
@@ -47,11 +54,17 @@ router.get(
 // Registrar vehículo: usuario autenticado (usuarioId sale del JWT, o del body si es administrador)
 router.post(
   '/',
-  body('placa').trim().notEmpty().withMessage('La placa es obligatoria'),
+  body('placa')
+    .trim()
+    .notEmpty()
+    .withMessage('La placa es obligatoria')
+    .isLength({ max: 30 })
+    .withMessage('La placa no puede superar 30 caracteres')
+    .escape(),
   body('tipo').trim().notEmpty().withMessage('El tipo es obligatorio').isIn(TIPOS_VALIDOS).withMessage(`tipo debe ser uno de: ${TIPOS_VALIDOS.join(', ')}`),
-  body('marca').optional({ nullable: true }).trim(),
-  body('modelo').optional({ nullable: true }).trim(),
-  body('color').optional({ nullable: true }).trim(),
+  body('marca').optional({ values: 'null' }).trim().isLength({ max: 60 }).withMessage('La marca no puede superar 60 caracteres').escape(),
+  body('modelo').optional({ values: 'null' }).trim().isLength({ max: 60 }).withMessage('El modelo no puede superar 60 caracteres').escape(),
+  body('color').optional({ values: 'null' }).trim().isLength({ max: 40 }).withMessage('El color no puede superar 40 caracteres').escape(),
   body('usuarioId').optional().isInt({ min: 1 }).withMessage('usuarioId debe ser un entero positivo').toInt(),
   validar,
   controlador.crear
@@ -61,11 +74,18 @@ router.post(
 router.put(
   '/:id',
   param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
-  body('placa').optional().trim().notEmpty().withMessage('La placa no puede estar vacía'),
+  body('placa')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('La placa no puede estar vacía')
+    .isLength({ max: 30 })
+    .withMessage('La placa no puede superar 30 caracteres')
+    .escape(),
   body('tipo').optional().trim().isIn(TIPOS_VALIDOS).withMessage(`tipo debe ser uno de: ${TIPOS_VALIDOS.join(', ')}`),
-  body('marca').optional({ nullable: true }).trim(),
-  body('modelo').optional({ nullable: true }).trim(),
-  body('color').optional({ nullable: true }).trim(),
+  body('marca').optional({ values: 'null' }).trim().isLength({ max: 60 }).withMessage('La marca no puede superar 60 caracteres').escape(),
+  body('modelo').optional({ values: 'null' }).trim().isLength({ max: 60 }).withMessage('El modelo no puede superar 60 caracteres').escape(),
+  body('color').optional({ values: 'null' }).trim().isLength({ max: 40 }).withMessage('El color no puede superar 40 caracteres').escape(),
   body('usuarioId').optional().isInt({ min: 1 }).withMessage('usuarioId debe ser un entero positivo').toInt(),
   validar,
   controlador.actualizar

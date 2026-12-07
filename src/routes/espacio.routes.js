@@ -11,16 +11,42 @@ import { validar } from '../middlewares/validar.js';
 const router = Router();
 
 const reglasEspacio = [
-  body('numero').trim().notEmpty().withMessage('El número es obligatorio'),
+  body('numero')
+    .trim()
+    .notEmpty()
+    .withMessage('El número es obligatorio')
+    .isLength({ max: 30 })
+    .withMessage('El número no puede superar 30 caracteres')
+    .escape(),
   body('tipo').trim().notEmpty().withMessage('El tipo es obligatorio').isIn(['carro', 'moto', 'bicicleta']).withMessage('Tipo inválido'),
-  body('ubicacion').trim().notEmpty().withMessage('La ubicación es obligatoria'),
+  body('ubicacion')
+    .trim()
+    .notEmpty()
+    .withMessage('La ubicación es obligatoria')
+    .isLength({ max: 120 })
+    .withMessage('La ubicación no puede superar 120 caracteres')
+    .escape(),
   body('estado').optional().trim().isIn(['libre', 'ocupado', 'reservado', 'mantenimiento']).withMessage('Estado inválido'),
 ];
 
 const reglasActualizar = [
-  body('numero').optional().trim().notEmpty().withMessage('El número no puede estar vacío'),
+  body('numero')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('El número no puede estar vacío')
+    .isLength({ max: 30 })
+    .withMessage('El número no puede superar 30 caracteres')
+    .escape(),
   body('tipo').optional().trim().notEmpty().isIn(['carro', 'moto', 'bicicleta']).withMessage('Tipo inválido'),
-  body('ubicacion').optional().trim().notEmpty().withMessage('La ubicación no puede estar vacía'),
+  body('ubicacion')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('La ubicación no puede estar vacía')
+    .isLength({ max: 120 })
+    .withMessage('La ubicación no puede superar 120 caracteres')
+    .escape(),
   body('estado').optional().trim().isIn(['libre', 'ocupado', 'reservado', 'mantenimiento']).withMessage('Estado inválido'),
 ];
 

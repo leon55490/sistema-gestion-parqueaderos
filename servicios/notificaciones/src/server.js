@@ -4,7 +4,8 @@ import express from 'express';
 import { enviarConfirmacionReserva, enviarReciboSalida } from './email.service.js';
 
 const app = express();
-app.use(express.json());
+app.disable('x-powered-by');
+app.use(express.json({ limit: '100kb' }));
 
 // Health check público (antes del token interno): lo consulta el gateway en GET /salud
 app.get('/salud', (_req, res) => res.json({ servicio: 'notificaciones', ok: true }));
