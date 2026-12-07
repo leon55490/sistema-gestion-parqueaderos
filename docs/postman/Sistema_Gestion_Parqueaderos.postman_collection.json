@@ -1,6 +1,7 @@
 {
   "info": {
-    "name": "Sistema de Gestión de Parqueaderos — JWT, Transacciones y Servicios Externos",
+    "name": "Sistema de Gestión de Parqueaderos — Colección Completa (REST, JWT, Transacciones, Microservicios y Redis)",
+    "description": "Colección oficial actualizada del Sistema de Gestión y Reserva de Parqueaderos. Cubre Autenticación, Usuarios, Vehículos, Espacios, Tarifas, Reservas transaccionales, Servicios externos (Ethereal, Multer, Tasas USD), Microservicios/Gateway, Caché Redis y Swagger OpenAPI.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -70,6 +71,31 @@
           }
         },
         {
+          "name": "Login Cliente María (guarda JWT en {{token}})",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('token', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"maria@cliente.com\",\n  \"password\": \"cliente123\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login"
+          }
+        },
+        {
           "name": "Registrar nuevo usuario (rol cliente)",
           "request": {
             "method": "POST",
@@ -90,6 +116,14 @@
           }
         },
         {
+          "name": "Cerrar sesión (POST /api/auth/logout)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/auth/logout"
+          }
+        },
+        {
           "name": "Error 401 - Credenciales inválidas",
           "request": {
             "method": "POST",
@@ -99,6 +133,200 @@
               "raw": "{\n  \"correo\": \"carlos@cliente.com\",\n  \"password\": \"clave_incorrecta\"\n}"
             },
             "url": "{{base_url}}/api/auth/login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Usuarios",
+      "item": [
+        {
+          "name": "Listar usuarios (Solo administrador, sin password)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/usuarios"
+          }
+        },
+        {
+          "name": "Ver usuario por ID (Dueño o administrador)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/usuarios/2"
+          }
+        },
+        {
+          "name": "Crear usuario (Solo administrador)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Operador Nocturno\",\n  \"correo\": \"operador@parqueadero.com\",\n  \"password\": \"admin123\",\n  \"rol\": \"administrador\"\n}"
+            },
+            "url": "{{base_url}}/api/usuarios"
+          }
+        },
+        {
+          "name": "Actualizar usuario (PUT /api/usuarios/2 - Propio o administrador)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Carlos Pérez Actualizado\"\n}"
+            },
+            "url": "{{base_url}}/api/usuarios/2"
+          }
+        },
+        {
+          "name": "Actualizar parcialmente usuario (PATCH /api/usuarios/2 - Propio o administrador)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Carlos Pérez\"\n}"
+            },
+            "url": "{{base_url}}/api/usuarios/2"
+          }
+        },
+        {
+          "name": "Eliminar usuario sin vehículos ni reservas (DELETE /api/usuarios/4 - Solo administrador)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/usuarios/4"
+          }
+        },
+        {
+          "name": "Error 403 - Cliente intenta escalar su propio rol a administrador",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rol\": \"administrador\"\n}"
+            },
+            "url": "{{base_url}}/api/usuarios/2"
+          }
+        },
+        {
+          "name": "Error 403 - Cliente intenta modificar perfil de otro usuario",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Intento no autorizado\"\n}"
+            },
+            "url": "{{base_url}}/api/usuarios/1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Vehículos",
+      "item": [
+        {
+          "name": "Listar MIS vehículos (GET /api/vehiculos/mios - filtra por req.usuario.id)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/vehiculos/mios?pagina=1&porPagina=10"
+          }
+        },
+        {
+          "name": "Listar TODOS los vehículos con filtros y paginación (Solo administrador)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/vehiculos?tipo=carro&pagina=1&porPagina=10"
+          }
+        },
+        {
+          "name": "Ver vehículo por ID (Dueño o administrador)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/vehiculos/1"
+          }
+        },
+        {
+          "name": "Registrar vehículo (usuarioId sale de req.usuario.id del JWT)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"KLM-456\",\n  \"tipo\": \"carro\",\n  \"marca\": \"Renault\",\n  \"modelo\": \"Logan\",\n  \"color\": \"Gris\"\n}"
+            },
+            "url": "{{base_url}}/api/vehiculos"
+          }
+        },
+        {
+          "name": "Actualizar vehículo (Dueño o administrador)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"color\": \"Plateado\"\n}"
+            },
+            "url": "{{base_url}}/api/vehiculos/1"
+          }
+        },
+        {
+          "name": "Eliminar vehículo sin reservas asociadas (Dueño o administrador)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/vehiculos/4"
+          }
+        },
+        {
+          "name": "Error 404 - Cliente Carlos intenta ver vehículo ajeno de María (BOLA/IDOR protegido)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/vehiculos/3"
+          }
+        },
+        {
+          "name": "Error 409 - Placa de vehículo duplicada",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"ABC-123\",\n  \"tipo\": \"carro\",\n  \"marca\": \"Mazda\"\n}"
+            },
+            "url": "{{base_url}}/api/vehiculos"
           }
         }
       ]
@@ -205,6 +433,100 @@
       ]
     },
     {
+      "name": "Tarifas",
+      "item": [
+        {
+          "name": "Listar todas las tarifas vigentes (Público)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/tarifas"
+          }
+        },
+        {
+          "name": "Filtrar tarifas por tipo de vehículo (Público)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/tarifas?tipo=carro"
+          }
+        },
+        {
+          "name": "Ver tarifa por ID (Público)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/tarifas/1"
+          }
+        },
+        {
+          "name": "Actualizar tarifa (Solo administrador)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precio_hora\": 4000,\n  \"precio_dia\": 25000\n}"
+            },
+            "url": "{{base_url}}/api/tarifas/1"
+          }
+        },
+        {
+          "name": "Crear tarifa (Solo administrador)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo_vehiculo\": \"bicicleta\",\n  \"precio_hora\": 1000,\n  \"precio_dia\": 5000\n}"
+            },
+            "url": "{{base_url}}/api/tarifas"
+          }
+        },
+        {
+          "name": "Eliminar tarifa sin reservas asociadas (Solo administrador)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/tarifas/3"
+          }
+        },
+        {
+          "name": "Error 403 - Cliente intenta modificar una tarifa",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precio_hora\": 100\n}"
+            },
+            "url": "{{base_url}}/api/tarifas/1"
+          }
+        },
+        {
+          "name": "Error 409 - Tipo de vehículo con tarifa ya existente",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo_vehiculo\": \"carro\",\n  \"precio_hora\": 5000,\n  \"precio_dia\": 30000\n}"
+            },
+            "url": "{{base_url}}/api/tarifas"
+          }
+        }
+      ]
+    },
+    {
       "name": "Reservas",
       "item": [
         {
@@ -247,6 +569,29 @@
           }
         },
         {
+          "name": "Actualizar reserva en estado activa (PUT /api/reservas/1 - Dueño o administrador)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehiculoId\": 1\n}"
+            },
+            "url": "{{base_url}}/api/reservas/1"
+          }
+        },
+        {
+          "name": "Cancelar mi reserva activa y liberar espacios (PATCH /api/reservas/1/cancelar - Dueño o administrador)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/reservas/1/cancelar"
+          }
+        },
+        {
           "name": "Cambiar estado de reserva a completada (Solo administrador)",
           "request": {
             "method": "PATCH",
@@ -259,6 +604,14 @@
               "raw": "{\n  \"estado\": \"completada\"\n}"
             },
             "url": "{{base_url}}/api/reservas/1/estado"
+          }
+        },
+        {
+          "name": "Eliminar reserva cancelada (DELETE /api/reservas/1 - Solo administrador)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{base_url}}/api/reservas/1"
           }
         },
         {
@@ -319,42 +672,6 @@
               "raw": "{\n  \"estado\": \"cancelada\"\n}"
             },
             "url": "{{base_url}}/api/reservas/1/estado"
-          }
-        }
-      ]
-    },
-    {
-      "name": "Usuarios",
-      "item": [
-        {
-          "name": "Listar usuarios (Solo administrador, sin password)",
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
-            "url": "{{base_url}}/api/usuarios"
-          }
-        },
-        {
-          "name": "Ver usuario por ID (Dueño o administrador)",
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
-            "url": "{{base_url}}/api/usuarios/2"
-          }
-        },
-        {
-          "name": "Crear usuario (Solo administrador)",
-          "request": {
-            "method": "POST",
-            "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Authorization", "value": "Bearer {{token}}" }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"nombre\": \"Operador Nocturno\",\n  \"correo\": \"operador@parqueadero.com\",\n  \"password\": \"admin123\",\n  \"rol\": \"administrador\"\n}"
-            },
-            "url": "{{base_url}}/api/usuarios"
           }
         }
       ]
@@ -542,7 +859,7 @@
       ]
     },
     {
-      "name": "Docker Compose y Caché Redis (Semana 12)",
+      "name": "Docker Compose, Caché Redis y Swagger",
       "item": [
         {
           "name": "Reporte de recaudo y ocupación del día (GET /api/reportes/recaudo-dia - solo admin)",
@@ -551,6 +868,20 @@
             "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
             "url": "{{base_url}}/api/reportes/recaudo-dia",
             "description": "Primera consulta devuelve origen: 'postgres'; consultas repetidas en los siguientes 60 s devuelven origen: 'cache'. Al crear/modificar/cerrar una reserva o celda se invalida automáticamente."
+          }
+        },
+        {
+          "name": "Especificación OpenAPI 3.0 en JSON (GET /api-docs.json)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api-docs.json"
+          }
+        },
+        {
+          "name": "Documentación interactiva Swagger UI (GET /api-docs/)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api-docs/"
           }
         }
       ]
