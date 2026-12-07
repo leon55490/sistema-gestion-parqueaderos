@@ -44,7 +44,7 @@ export const swaggerSpec = {
     title: 'Sistema de Gestión y Reserva de Parqueaderos — API REST',
     version: '3.0.0',
     description:
-      'API REST transaccional con autenticación JWT, control de acceso por roles (`cliente` y `administrador`), ' +
+      'API REST transaccional con autenticación JWT, control de acceso por roles (`cliente`, `operador` y `administrador`), revocación de tokens al cerrar sesión, ' +
       'tiempo real con Socket.IO, caché en Redis, subida de fotos de placa con Multer, conversión de tarifas a USD ' +
       'y arquitectura de microservicios (`gateway`, `core`, `notificaciones` y `pagos`).',
   },
@@ -101,7 +101,7 @@ export const swaggerSpec = {
           created_at: { type: 'string', format: 'date-time' },
           nombre: { type: 'string', example: 'Carlos Pérez' },
           correo: { type: 'string', format: 'email', example: 'carlos@cliente.com' },
-          rol: { type: 'string', enum: ['cliente', 'administrador'], example: 'cliente' },
+          rol: { type: 'string', enum: ['cliente', 'operador', 'administrador'], example: 'cliente' },
         },
       },
       Vehiculo: {
@@ -303,10 +303,13 @@ export const swaggerSpec = {
     '/api/auth/logout': {
       post: {
         tags: ['Autenticación'],
-        summary: 'Cerrar sesión del usuario autenticado',
+        summary: 'Cerrar sesión: revoca el token en el servidor',
+        description:
+          'Guarda la huella SHA-256 del token en la lista de revocación (Redis + memoria) hasta su expiración natural ' +
+          'y desconecta los WebSockets abiertos con ese token. Después, cualquier petición con ese token responde `401`.',
         security: [{ bearerAuth: [] }],
         responses: {
-          200: { description: 'Sesión cerrada correctamente' },
+          200: { description: 'Sesión cerrada y token revocado' },
           401: { description: 'No autenticado' },
         },
       },
@@ -342,7 +345,7 @@ export const swaggerSpec = {
                   nombre: { type: 'string', example: 'Operador Nocturno' },
                   correo: { type: 'string', format: 'email', example: 'operador@parqueadero.com' },
                   password: { type: 'string', minLength: 6, example: 'admin123' },
-                  rol: { type: 'string', enum: ['cliente', 'administrador'], default: 'cliente' },
+                  rol: { type: 'string', enum: ['cliente', 'operador', 'administrador'], default: 'cliente' },
                 },
               },
             },
@@ -385,7 +388,7 @@ export const swaggerSpec = {
                   nombre: { type: 'string', example: 'Carlos A. Pérez' },
                   correo: { type: 'string', format: 'email', example: 'carlos@cliente.com' },
                   password: { type: 'string', minLength: 6, example: 'nuevaClave123' },
-                  rol: { type: 'string', enum: ['cliente', 'administrador'] },
+                  rol: { type: 'string', enum: ['cliente', 'operador', 'administrador'] },
                 },
               },
             },
@@ -415,7 +418,7 @@ export const swaggerSpec = {
                   nombre: { type: 'string' },
                   correo: { type: 'string', format: 'email' },
                   password: { type: 'string', minLength: 6 },
-                  rol: { type: 'string', enum: ['cliente', 'administrador'] },
+                  rol: { type: 'string', enum: ['cliente', 'operador', 'administrador'] },
                 },
               },
             },
@@ -793,7 +796,7 @@ export const swaggerSpec = {
     '/api/reservas': {
       get: {
         tags: ['Reservas'],
-        summary: 'Listar todas las reservas con filtros y paginación (solo administrador)',
+        summary: 'Listar todas las reservas con filtros y paginación (administrador u operador)',
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: 'estado', in: 'query', schema: { type: 'string', enum: ['activa', 'en_curso', 'completada', 'cancelada'] } },
@@ -875,7 +878,10 @@ export const swaggerSpec = {
       },
       put: {
         tags: ['Reservas'],
-        summary: 'Actualizar reserva en estado activa (dueño o administrador)',
+        summary: 'Actualizar reserva en estado activa: vehículo, fechas y/o espacios (dueño o administrador)',
+        description:
+          'Si se envía `items`, en una sola transacción se liberan los espacios actuales y se reservan los nuevos ' +
+          '(deben estar `libre`); el precio se congela de nuevo con la tarifa vigente. Si alguno no está disponible responde `409` y no cambia nada.',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         requestBody: {
@@ -888,6 +894,19 @@ export const swaggerSpec = {
                   vehiculoId: { type: 'integer', nullable: true, example: 1 },
                   fechaInicio: { type: 'string', format: 'date-time' },
                   fechaFin: { type: 'string', format: 'date-time', nullable: true },
+                  items: {
+                    type: 'array',
+                    minItems: 1,
+                    description: 'Opcional: nuevos espacios de la reserva (reemplazan a los actuales)',
+                    items: {
+                      type: 'object',
+                      required: ['espacioId'],
+                      properties: {
+                        espacioId: { type: 'integer', minimum: 1, example: 2 },
+                        horas: { type: 'integer', minimum: 1, example: 2 },
+                      },
+                    },
+                  },
                 },
               },
             },
@@ -898,7 +917,7 @@ export const swaggerSpec = {
           400: { description: 'Fechas o datos inválidos' },
           401: { description: 'No autenticado' },
           404: { description: 'Reserva o vehículo no encontrado' },
-          409: { description: 'Solo se pueden modificar reservas en estado activa' },
+          409: { description: 'La reserva no está activa o un espacio nuevo no está disponible' },
         },
       },
       delete: {
@@ -932,7 +951,7 @@ export const swaggerSpec = {
     '/api/reservas/{id}/estado': {
       patch: {
         tags: ['Reservas'],
-        summary: 'Cambiar estado operativo de una reserva (solo administrador)',
+        summary: 'Cambiar estado operativo de una reserva (administrador u operador)',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         requestBody: {
@@ -964,7 +983,7 @@ export const swaggerSpec = {
     '/api/reservas/{id}/foto-placa': {
       post: {
         tags: ['Reservas'],
-        summary: 'Registrar ingreso físico subiendo foto de la placa con Multer (solo administrador)',
+        summary: 'Registrar ingreso físico subiendo foto de la placa con Multer (administrador u operador)',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         requestBody: {
@@ -1000,7 +1019,7 @@ export const swaggerSpec = {
     '/api/reservas/{id}/salida': {
       post: {
         tags: ['Reservas'],
-        summary: 'Registrar salida con cobro en talanquera, liberar espacio y enviar recibo (solo administrador)',
+        summary: 'Registrar salida con cobro en talanquera, liberar espacio y enviar recibo (administrador u operador)',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         responses: {
@@ -1032,7 +1051,7 @@ export const swaggerSpec = {
     '/api/reportes/recaudo-dia': {
       get: {
         tags: ['Reportes'],
-        summary: 'Reporte consolidado de recaudo y ocupación del día cacheado en Redis (solo administrador)',
+        summary: 'Reporte consolidado de recaudo y ocupación del día cacheado en Redis (administrador u operador)',
         security: [{ bearerAuth: [] }],
         responses: {
           200: {
@@ -1040,6 +1059,57 @@ export const swaggerSpec = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/ReporteRecaudoDia' } } },
           },
           401: { description: 'No autenticado' },
+          403: { description: 'Requiere rol administrador u operador' },
+        },
+      },
+    },
+    '/api/reportes/recaudo': {
+      get: {
+        tags: ['Reportes'],
+        summary: 'Reporte histórico de recaudo y reservas por rango de fechas (solo administrador)',
+        description:
+          'Agrupa por día (hora local del core), por estado y por espacio. Por defecto devuelve los últimos 7 días; máximo 366 días.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'desde', in: 'query', schema: { type: 'string', format: 'date', example: '2026-12-01' } },
+          { name: 'hasta', in: 'query', schema: { type: 'string', format: 'date', example: '2026-12-07' } },
+        ],
+        responses: {
+          200: {
+            description: 'Totales del rango, serie por día (`porDia`) y uso por espacio',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    desde: { type: 'string', format: 'date' },
+                    hasta: { type: 'string', format: 'date' },
+                    dias: { type: 'integer' },
+                    totalRecaudado: { type: 'integer' },
+                    salidasCompletadas: { type: 'integer' },
+                    reservasCreadas: { type: 'integer' },
+                    reservasPorEstado: { type: 'object', additionalProperties: { type: 'integer' } },
+                    porDia: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          fecha: { type: 'string', format: 'date' },
+                          recaudado: { type: 'integer' },
+                          salidasCompletadas: { type: 'integer' },
+                          reservasCreadas: { type: 'integer' },
+                          reservasPorEstado: { type: 'object', additionalProperties: { type: 'integer' } },
+                        },
+                      },
+                    },
+                    usoPorEspacio: { type: 'array', items: { type: 'object' } },
+                  },
+                },
+              },
+            },
+          },
+          400: { description: 'Fechas inválidas, desde > hasta o rango mayor a 366 días' },
+          401: { description: 'No autenticado o token revocado' },
           403: { description: 'Requiere rol administrador' },
         },
       },

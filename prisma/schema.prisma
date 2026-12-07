@@ -16,6 +16,7 @@ enum tipo_vehiculo {
 
 enum rol_usuario {
   cliente
+  operador
   administrador
 }
 

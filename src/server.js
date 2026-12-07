@@ -27,7 +27,7 @@ servidor.listen(PUERTO, () => {
   console.log('    POST   /api/auth/registro          → registrarse');
   console.log('    POST   /api/auth/login             → iniciar sesión');
   console.log('    GET    /api/auth/perfil            → ver perfil propio (Bearer token)');
-  console.log('    POST   /api/auth/logout            → cerrar sesión');
+  console.log('    POST   /api/auth/logout            → cerrar sesión (revoca el token)');
   console.log('  Usuarios:');
   console.log('    GET    /api/usuarios               → listar usuarios (solo admin)');
   console.log('    GET    /api/usuarios/:id           → ver usuario por ID');
@@ -63,11 +63,12 @@ servidor.listen(PUERTO, () => {
   console.log('    POST   /api/reservas               → crear con $transaction + correo + socket');
   console.log('    POST   /api/reservas/:id/foto-placa→ subir foto de placa al ingresar (Multer)');
   console.log('    POST   /api/reservas/:id/salida    → registrar salida + recibo + socket');
-  console.log('    PATCH  /api/reservas/:id/estado    → cambiar estado de reserva (solo admin)');
+  console.log('    PATCH  /api/reservas/:id/estado    → cambiar estado de reserva (admin u operador)');
   console.log('    PATCH  /api/reservas/:id/cancelar  → cancelar reserva (dueño o admin)');
-  console.log('    PUT    /api/reservas/:id           → actualizar reserva activa (dueño o admin)');
+  console.log('    PUT    /api/reservas/:id           → actualizar reserva activa, incluso espacios (dueño o admin)');
   console.log('    DELETE /api/reservas/:id           → eliminar reserva cancelada (solo admin)');
   console.log('  Reportes (Redis caché):');
-  console.log('    GET    /api/reportes/recaudo-dia   → recaudo y ocupación del día (solo admin)');
+  console.log('    GET    /api/reportes/recaudo-dia   → recaudo y ocupación del día (admin u operador)');
+  console.log('    GET    /api/reportes/recaudo       → histórico por rango ?desde&hasta (solo admin)');
   console.log('');
 });

@@ -5,8 +5,9 @@ import jwt from 'jsonwebtoken';
 import { prisma } from '../db.js';
 import { conflicto, datosInvalidos, noAutorizado, noEncontrado, prohibido } from '../errores.js';
 import { obtenerJwtSecret } from '../middlewares/auth.js';
+import { revocarToken } from '../revocacion.js';
 
-export const ROLES_VALIDOS = ['cliente', 'administrador'];
+export const ROLES_VALIDOS = ['cliente', 'operador', 'administrador'];
 
 // Campos públicos que salen en las lecturas: el password NUNCA se selecciona de la BD en consultas públicas
 const camposPublicos = {
@@ -62,7 +63,7 @@ export async function registrar(datos) {
   // (o el rol válido si lo crea un administrador desde /api/usuarios)
   const rol = datos.rol ? datos.rol.trim().toLowerCase() : 'cliente';
   if (!ROLES_VALIDOS.includes(rol)) {
-    throw datosInvalidos('El rol debe ser cliente o administrador');
+    throw datosInvalidos(`El rol debe ser uno de: ${ROLES_VALIDOS.join(', ')}`);
   }
 
   const usuarioExistente = await prisma.usuarios.findUnique({
@@ -129,9 +130,9 @@ export async function login({ correo, password }) {
   };
 }
 
-export function logout() {
-  // Con JWT stateless la sesión se cierra descartando el token en el cliente
-  return true;
+// Cierra la sesión en el servidor: el token queda en la lista de revocación hasta su expiración natural
+export async function logout(token, expSegundos) {
+  return revocarToken(token, expSegundos);
 }
 
 export async function obtenerPorToken(token) {
@@ -229,7 +230,7 @@ export async function actualizarUsuario(id, datos, solicitante) {
   if (datos.rol !== undefined && (!solicitante || solicitante.rol === 'administrador')) {
     const rolLimpio = String(datos.rol).trim().toLowerCase();
     if (!ROLES_VALIDOS.includes(rolLimpio)) {
-      throw datosInvalidos('El rol debe ser cliente o administrador');
+      throw datosInvalidos(`El rol debe ser uno de: ${ROLES_VALIDOS.join(', ')}`);
     }
     data.rol = rolLimpio;
   }

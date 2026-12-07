@@ -12,6 +12,9 @@ async function main() {
       CREATE TYPE "rol_usuario" AS ENUM ('cliente', 'administrador');
     EXCEPTION WHEN duplicate_object THEN null; END $$;`,
 
+    // Rol de portería (equivale a la migración 20261207000000_rol_operador; idempotente para bases sin migrate)
+    `ALTER TYPE "rol_usuario" ADD VALUE IF NOT EXISTS 'operador';`,
+
     `DO $$ BEGIN
       CREATE TYPE "estado_espacio" AS ENUM ('libre', 'ocupado', 'reservado', 'mantenimiento');
     EXCEPTION WHEN duplicate_object THEN null; END $$;`,
@@ -112,6 +115,7 @@ async function main() {
 
   const hashAdmin = await bcrypt.hash('admin123', 10);
   const hashCliente = await bcrypt.hash('cliente123', 10);
+  const hashOperador = await bcrypt.hash('operador123', 10);
 
   // 1. Usuarios iniciales (upsert por correo @unique, con contraseña hasheada con bcrypt)
   const usuarios = [
@@ -120,6 +124,12 @@ async function main() {
       correo: 'admin@parqueadero.com',
       password: hashAdmin,
       rol: 'administrador',
+    },
+    {
+      nombre: 'Operador de Portería',
+      correo: 'operador@parqueadero.com',
+      password: hashOperador,
+      rol: 'operador',
     },
     {
       nombre: 'Carlos Pérez',
@@ -246,7 +256,7 @@ async function main() {
     });
   }
 
-  console.log('Seed completado: 3 usuarios, 6 espacios, 3 tarifas y 3 vehículos');
+  console.log('Seed completado: 4 usuarios, 6 espacios, 3 tarifas y 3 vehículos');
 }
 
 main()

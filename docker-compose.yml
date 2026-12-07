@@ -77,6 +77,17 @@ services:
       pagos:
         condition: service_started
 
+  frontend:
+    build:
+      context: ./servicios/frontend
+      args:
+        # URL pública del API Gateway accesible desde el navegador del usuario (jamás http://gateway:3600)
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3600}
+    ports:
+      - "5173:80" # Interfaz gráfica web (consume HTTP y Socket.IO exclusivamente vía Gateway :3600)
+    depends_on:
+      - gateway
+
 volumes:
   datos_pg:
   fotos_placas:

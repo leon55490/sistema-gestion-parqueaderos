@@ -1,6 +1,7 @@
 // src/controllers/auth.controller.js
 // Capa de presentación para autenticación (registro, login, perfil, logout).
 import * as usuarioService from '../services/usuario.service.js';
+import { desconectarSesion } from '../tiemporeal.js';
 
 export async function registro(req, res, next) {
   try {
@@ -44,10 +45,12 @@ export async function perfil(req, res, next) {
   }
 }
 
-export function logout(req, res, next) {
+export async function logout(req, res, next) {
   try {
-    usuarioService.logout(req.token);
-    res.json({ mensaje: 'Sesión cerrada correctamente' });
+    const huella = await usuarioService.logout(req.token, req.tokenExp);
+    // También cierra los WebSockets abiertos con ese mismo token (otras pestañas siguen con su propio token)
+    await desconectarSesion(req.usuario.id, huella);
+    res.json({ mensaje: 'Sesión cerrada correctamente: el token fue revocado' });
   } catch (error) {
     next(error);
   }

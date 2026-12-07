@@ -8,6 +8,7 @@ import { enviarConfirmacionReserva, enviarReciboSalida } from '../clientes/notif
 // Semana 11: cobro síncrono de salida y reembolso por compensación (Saga) hacia el microservicio de pagos (:3603)
 import { cobrar, reembolsar } from '../clientes/pagos.cliente.js';
 import { notificarOperadores, notificarUsuario } from '../tiemporeal.js';
+import { esPersonal } from '../middlewares/auth.js';
 import { borrar, claveRecaudoHoy } from '../cache.js';
 
 function invalidarCacheDia() {
@@ -69,7 +70,7 @@ export async function obtenerReserva(id, usuario) {
   });
   if (!reserva) throw noEncontrado('Reserva no encontrada');
 
-  if (usuario && usuario.rol !== 'administrador' && Number(reserva.usuario_id) !== Number(usuario.id)) {
+  if (usuario && !esPersonal(usuario.rol) && Number(reserva.usuario_id) !== Number(usuario.id)) {
     throw noEncontrado('Reserva no encontrada');
   }
 
@@ -105,6 +106,45 @@ export async function listarReservas({ usuarioId, estado, pagina = 1, porPagina 
   };
 }
 
+// Reserva atómicamente cada espacio (libre -> reservado) y congela su precio con la tarifa vigente.
+// Se usa al crear y al editar los espacios de una reserva, dentro de la misma transacción del llamador:
+// si un espacio no está libre, se lanza 409 y PostgreSQL deshace todo.
+// items llega como [{ espacioId: 1, horas: 2 }, ...]
+async function reservarItems(tx, items) {
+  const itemsParaCrear = [];
+
+  for (const item of items) {
+    const horas = Number(item.horas) || 1;
+    const espacio = await tx.espacios.findUnique({ where: { id: BigInt(item.espacioId) } });
+    if (!espacio) throw noEncontrado(`Espacio ${item.espacioId} no existe`);
+
+    const { count } = await tx.espacios.updateMany({
+      where: { id: espacio.id, estado: 'libre' },
+      data: { estado: 'reservado' },
+    });
+
+    if (count === 0) {
+      throw conflicto(`El espacio "${espacio.numero}" no está disponible para reservar`);
+    }
+
+    const tarifa = await tx.tarifas.findFirst({
+      where: { tipo_vehiculo: espacio.tipo },
+    });
+
+    const precioUnitarioHora = tarifa ? Number(tarifa.precio_hora) : 3000;
+    const precioAplicado = precioUnitarioHora * horas;
+
+    itemsParaCrear.push({
+      espacio_id: espacio.id,
+      tarifa_id: tarifa ? tarifa.id : null,
+      precio_aplicado: precioAplicado,
+      fecha_reserva: new Date(),
+    });
+  }
+
+  return itemsParaCrear;
+}
+
 // items llega como [{ espacioId: 1, horas: 2 }, ...]
 export async function crearReserva({ usuarioId, vehiculoId, fechaInicio, fechaFin, items }) {
   const reserva = await prisma.$transaction(
@@ -124,36 +164,7 @@ export async function crearReserva({ usuarioId, vehiculoId, fechaInicio, fechaFi
         }
       }
 
-      const itemsParaCrear = [];
-
-      for (const item of items) {
-        const horas = Number(item.horas) || 1;
-        const espacio = await tx.espacios.findUnique({ where: { id: BigInt(item.espacioId) } });
-        if (!espacio) throw noEncontrado(`Espacio ${item.espacioId} no existe`);
-
-        const { count } = await tx.espacios.updateMany({
-          where: { id: espacio.id, estado: 'libre' },
-          data: { estado: 'reservado' },
-        });
-
-        if (count === 0) {
-          throw conflicto(`El espacio "${espacio.numero}" no está disponible para reservar`);
-        }
-
-        const tarifa = await tx.tarifas.findFirst({
-          where: { tipo_vehiculo: espacio.tipo },
-        });
-
-        const precioUnitarioHora = tarifa ? Number(tarifa.precio_hora) : 3000;
-        const precioAplicado = precioUnitarioHora * horas;
-
-        itemsParaCrear.push({
-          espacio_id: espacio.id,
-          tarifa_id: tarifa ? tarifa.id : null,
-          precio_aplicado: precioAplicado,
-          fecha_reserva: new Date(),
-        });
-      }
+      const itemsParaCrear = await reservarItems(tx, items);
 
       const inicio = fechaInicio ? new Date(fechaInicio) : new Date();
       const fin = fechaFin ? new Date(fechaFin) : new Date(inicio.getTime() + 60 * 60 * 1000);
@@ -376,11 +387,11 @@ export async function cambiarEstado(id, estado, { usuario = null, soloActivaPara
       });
       if (!reserva) throw noEncontrado('Reserva no encontrada');
 
-      if (usuario && usuario.rol !== 'administrador' && Number(reserva.usuario_id) !== Number(usuario.id)) {
+      if (usuario && !esPersonal(usuario.rol) && Number(reserva.usuario_id) !== Number(usuario.id)) {
         throw noEncontrado('Reserva no encontrada');
       }
 
-      if (soloActivaParaCliente && usuario && usuario.rol !== 'administrador' && reserva.estado !== 'activa') {
+      if (soloActivaParaCliente && usuario && !esPersonal(usuario.rol) && reserva.estado !== 'activa') {
         throw conflicto('Solo puedes cancelar una reserva que esté en estado activa');
       }
 
@@ -544,7 +555,9 @@ export async function cancelarReserva(id, usuario) {
   return cambiarEstado(id, 'cancelada', { usuario, soloActivaParaCliente: true });
 }
 
-export async function actualizarReserva(id, { vehiculoId, fechaInicio, fechaFin }, usuario) {
+export async function actualizarReserva(id, { vehiculoId, fechaInicio, fechaFin, items }, usuario) {
+  let espaciosLiberados = [];
+
   const actualizada = await prisma.$transaction(async (tx) => {
     const reserva = await tx.reservas.findUnique({
       where: { id: BigInt(id) },
@@ -601,6 +614,40 @@ export async function actualizarReserva(id, { vehiculoId, fechaInicio, fechaFin 
       }
     }
 
+    // Cambio de espacios: libera los actuales y reserva los nuevos en la MISMA transacción.
+    // Si algún espacio nuevo no está libre (409), PostgreSQL deshace también la liberación.
+    if (items !== undefined) {
+      if (!Array.isArray(items) || items.length === 0) {
+        throw datosInvalidos('items debe ser un arreglo con al menos un espacio');
+      }
+      const idsNuevos = items.map((i) => Number(i.espacioId));
+      if (new Set(idsNuevos).size !== idsNuevos.length) {
+        throw datosInvalidos('Un mismo espacio no puede aparecer dos veces en la reserva');
+      }
+
+      const actuales = await tx.reserva_espacio.findMany({
+        where: { reserva_id: reserva.id },
+        select: { espacio_id: true },
+      });
+      const idsActuales = actuales.map((a) => a.espacio_id);
+
+      if (idsActuales.length > 0) {
+        await tx.espacios.updateMany({
+          where: { id: { in: idsActuales }, estado: 'reservado' },
+          data: { estado: 'libre' },
+        });
+      }
+      await tx.reserva_espacio.deleteMany({ where: { reserva_id: reserva.id } });
+
+      const nuevos = await reservarItems(tx, items);
+      await tx.reserva_espacio.createMany({
+        data: nuevos.map((n) => ({ ...n, reserva_id: reserva.id })),
+      });
+
+      const idsNuevosSet = new Set(idsNuevos.map(String));
+      espaciosLiberados = idsActuales.filter((espId) => !idsNuevosSet.has(String(espId)));
+    }
+
     const inicioFinal = data.fecha_inicio ?? reserva.fecha_inicio;
     const finFinal = data.fecha_fin !== undefined ? data.fecha_fin : reserva.fecha_fin;
     if (finFinal && finFinal < inicioFinal) {
@@ -614,7 +661,37 @@ export async function actualizarReserva(id, { vehiculoId, fechaInicio, fechaFin 
     });
 
     return formatearReserva(guardada);
-  });
+  }, { maxWait: 15000, timeout: 15000 });
+
+  // Tiempo real después del commit: los espacios liberados y los nuevos cambian de estado
+  if (items !== undefined) {
+    const espaciosReserva = extraerEspaciosReserva(actualizada);
+    const liberados = espaciosLiberados.length
+      ? await prisma.espacios.findMany({
+          where: { id: { in: espaciosLiberados } },
+          select: { id: true, numero: true, tipo: true, ubicacion: true, estado: true },
+        })
+      : [];
+
+    for (const esp of liberados) {
+      const formateado = { ...esp, id: Number(esp.id) };
+      notificarOperadores('celda:estado', formateado);
+      if (formateado.estado === 'libre') notificarOperadores('celda:libre', formateado);
+    }
+    for (const esp of espaciosReserva) {
+      notificarOperadores('celda:estado', esp);
+    }
+
+    const evento = {
+      id: actualizada.id,
+      estado: actualizada.estado,
+      total: actualizada.total,
+      placa: actualizada.vehiculos?.placa ?? null,
+      espacios: espaciosReserva,
+    };
+    notificarUsuario(actualizada.usuario_id, 'reserva:estado', evento);
+    notificarOperadores('reserva:estado', { ...evento, usuarioId: actualizada.usuario_id });
+  }
 
   invalidarCacheDia();
   return actualizada;

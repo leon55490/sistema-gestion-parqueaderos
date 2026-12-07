@@ -129,6 +129,7 @@ export async function actualizar(req, res, next) {
         vehiculoId: req.body.vehiculoId,
         fechaInicio: req.body.fechaInicio,
         fechaFin: req.body.fechaFin,
+        items: req.body.items, // opcional: [{ espacioId, horas }] reemplaza los espacios de la reserva
       },
       req.usuario
     );

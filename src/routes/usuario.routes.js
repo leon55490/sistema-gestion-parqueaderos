@@ -22,7 +22,7 @@ router.get(
   usuarioController.obtener
 );
 
-// Crear usuario (incluyendo otros administradores): solo administrador
+// Crear usuario (clientes, operadores u otros administradores): solo administrador
 router.post(
   '/',
   permitirRoles('administrador'),
@@ -35,7 +35,7 @@ router.post(
     .escape(),
   body('correo').trim().notEmpty().isEmail().withMessage('El correo no es válido').normalizeEmail(),
   body('password').isString().isLength({ min: 6, max: 128 }).withMessage('La contraseña debe tener entre 6 y 128 caracteres'),
-  body('rol').optional().trim().isIn(['cliente', 'administrador']).withMessage('El rol debe ser cliente o administrador'),
+  body('rol').optional().trim().isIn(['cliente', 'operador', 'administrador']).withMessage('El rol debe ser cliente, operador o administrador'),
   validar,
   usuarioController.crear
 );
@@ -52,7 +52,7 @@ const reglasActualizarUsuario = [
     .escape(),
   body('correo').optional().trim().isEmail().withMessage('El correo no es válido').normalizeEmail(),
   body('password').optional().isString().isLength({ min: 6, max: 128 }).withMessage('La contraseña debe tener entre 6 y 128 caracteres'),
-  body('rol').optional().trim().isIn(['cliente', 'administrador']).withMessage('El rol debe ser cliente o administrador'),
+  body('rol').optional().trim().isIn(['cliente', 'operador', 'administrador']).withMessage('El rol debe ser cliente, operador o administrador'),
 ];
 
 // Actualizar usuario (cliente solo su propio perfil sin cambiar rol; administrador a cualquiera)

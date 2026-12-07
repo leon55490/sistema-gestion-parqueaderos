@@ -2,6 +2,7 @@
 // Middlewares para verificar autenticación (JWT) y control de acceso basado en roles.
 import 'dotenv/config';
 import jwt from 'jsonwebtoken';
+import { estaRevocado } from '../revocacion.js';
 
 export function obtenerJwtSecret() {
   const secreto = process.env.JWT_SECRET;
@@ -12,7 +13,7 @@ export function obtenerJwtSecret() {
 }
 
 // Autenticación: ¿quién eres? Verifica el token JWT del header Authorization
-export function autenticar(req, res, next) {
+export async function autenticar(req, res, next) {
   const headerAuth = req.headers.authorization;
 
   if (!headerAuth) {
@@ -28,21 +29,35 @@ export function autenticar(req, res, next) {
     return res.status(401).json({ error: 'Token requerido' });
   }
 
+  let payload;
   try {
-    const payload = jwt.verify(token, obtenerJwtSecret());
-    // Dejamos la identidad verificada disponible para controllers y middlewares siguientes
-    req.usuario = {
-      id: Number(payload.sub),
-      rol: payload.rol,
-      nombre: payload.nombre,
-      correo: payload.correo,
-    };
-    req.token = token;
-    next();
+    payload = jwt.verify(token, obtenerJwtSecret());
   } catch {
     // Firma inválida o token expirado
     return res.status(401).json({ error: 'Token inválido o expirado' });
   }
+
+  // Token cerrado con POST /api/auth/logout: deja de ser válido aunque su firma y "exp" sigan vigentes
+  if (await estaRevocado(token)) {
+    return res.status(401).json({ error: 'Token revocado: la sesión fue cerrada' });
+  }
+
+  // Dejamos la identidad verificada disponible para controllers y middlewares siguientes
+  req.usuario = {
+    id: Number(payload.sub),
+    rol: payload.rol,
+    nombre: payload.nombre,
+    correo: payload.correo,
+  };
+  req.token = token;
+  req.tokenExp = payload.exp;
+  next();
+}
+
+// Personal del parqueadero: el operador atiende portería (ingresos, salidas, cobros) y el administrador además gestiona el sistema
+export const ROLES_PERSONAL = ['administrador', 'operador'];
+export function esPersonal(rol) {
+  return ROLES_PERSONAL.includes(rol);
 }
 
 // Autorización: ¿tienes permiso? Se usa DESPUÉS de autenticar
