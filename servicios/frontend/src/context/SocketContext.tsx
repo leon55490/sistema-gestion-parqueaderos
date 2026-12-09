@@ -4,12 +4,13 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { io, type Socket } from 'socket.io-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { GATEWAY_URL } from '@/lib/api';
-import { formatearCop, textoLegible } from '@/lib/utils';
+import { etiquetaEstadoReserva, formatearCop, textoLegible } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 import type {
   AckSocket,
   Espacio,
   EventoTiempoRealItem,
+  NotificacionItem,
   SocketMensajeClientePayload,
   SocketMensajeOperadorPayload,
   SocketRespuestaOperadorPayload,
@@ -26,6 +27,11 @@ interface SocketContextValue {
   avisoReciente: EventoTiempoRealItem | null;
   descartarAviso: () => void;
   limpiarEventos: () => void;
+  // Notificaciones para la persona (los eventos que también muestran aviso flotante)
+  notificaciones: NotificacionItem[];
+  noLeidas: number;
+  marcarNotificacionesLeidas: () => void;
+  limpiarNotificaciones: () => void;
   // Cliente -> cabina (evento ping-operador). Resuelve con el ack del servidor.
   enviarPingOperador: (mensaje: string) => Promise<AckSocket>;
   // Personal -> cliente (evento responder-cliente). El backend rechaza si el emisor no es personal.
@@ -47,6 +53,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const [errorConexion, setErrorConexion] = useState<string | null>(null);
   const [eventos, setEventos] = useState<EventoTiempoRealItem[]>([]);
   const [avisoReciente, setAvisoReciente] = useState<EventoTiempoRealItem | null>(null);
+  const [notificaciones, setNotificaciones] = useState<NotificacionItem[]>([]);
 
   const registrarEvento = useCallback(
     (
@@ -65,6 +72,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       setEventos((prev) => [item, ...prev].slice(0, 60));
       if (mostrarToast) {
         setAvisoReciente(item);
+        setNotificaciones((prev) => [{ ...item, leida: false }, ...prev].slice(0, 50));
       }
     },
     []
@@ -80,6 +88,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       setSocketId(null);
       setErrorConexion(null);
       setEventos([]);
+      setNotificaciones([]);
       return;
     }
 
@@ -122,7 +131,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     socket.on('reserva:estado', (d: SocketReservaEstadoPayload) => {
       registrarEvento(
         'reserva:estado',
-        `Reserva #${d.id} cambió a estado "${d.estado}" (${formatearCop(d.total)})`,
+        d.motivo
+          ? `Reserva #${d.id} ${etiquetaEstadoReserva(d.estado)}: ${d.motivo}`
+          : `Reserva #${d.id} → ${etiquetaEstadoReserva(d.estado)} (${formatearCop(d.total)})`,
         d,
         true
       );
@@ -135,7 +146,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     socket.on('vehiculo:saliendo', (d: SocketVehiculoSaliendoPayload) => {
       registrarEvento(
         'vehiculo:saliendo',
-        `Salida registrada — Reserva #${d.reservaId} (${textoLegible(d.placa) || 'Sin placa'}) · Cobro: ${formatearCop(d.costoTotal)}`,
+        `Reserva #${d.reservaId} finalizada (${textoLegible(d.placa) || 'Sin placa'})${d.horas ? ` · Tiempo: ${d.horas} h` : ''} · Total a pagar: ${formatearCop(d.costoTotal)}`,
         d,
         true
       );
@@ -256,6 +267,15 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
   const limpiarEventos = useCallback(() => setEventos([]), []);
   const descartarAviso = useCallback(() => setAvisoReciente(null), []);
+  const marcarNotificacionesLeidas = useCallback(
+    () =>
+      setNotificaciones((prev) =>
+        prev.some((n) => !n.leida) ? prev.map((n) => (n.leida ? n : { ...n, leida: true })) : prev
+      ),
+    []
+  );
+  const limpiarNotificaciones = useCallback(() => setNotificaciones([]), []);
+  const noLeidas = useMemo(() => notificaciones.filter((n) => !n.leida).length, [notificaciones]);
 
   const value = useMemo<SocketContextValue>(
     () => ({
@@ -266,6 +286,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       avisoReciente,
       descartarAviso,
       limpiarEventos,
+      notificaciones,
+      noLeidas,
+      marcarNotificacionesLeidas,
+      limpiarNotificaciones,
       enviarPingOperador,
       responderCliente,
     }),
@@ -277,6 +301,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       avisoReciente,
       descartarAviso,
       limpiarEventos,
+      notificaciones,
+      noLeidas,
+      marcarNotificacionesLeidas,
+      limpiarNotificaciones,
       enviarPingOperador,
       responderCliente,
     ]

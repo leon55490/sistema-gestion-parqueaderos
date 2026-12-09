@@ -23,10 +23,10 @@ import { formatearCop, textoLegible } from '@/lib/utils';
 import type { EstadoReserva } from '@/types/api';
 
 const ESTADOS: Array<{ clave: EstadoReserva; etiqueta: string; badge: 'default' | 'warning' | 'success' | 'destructive' }> = [
-  { clave: 'activa', etiqueta: 'Activas', badge: 'default' },
-  { clave: 'en_curso', etiqueta: 'En curso', badge: 'warning' },
-  { clave: 'completada', etiqueta: 'Completadas', badge: 'success' },
-  { clave: 'cancelada', etiqueta: 'Canceladas', badge: 'destructive' },
+  { clave: 'activa', etiqueta: 'Reservado', badge: 'default' },
+  { clave: 'en_curso', etiqueta: 'Ocupado', badge: 'warning' },
+  { clave: 'completada', etiqueta: 'Finalizado', badge: 'success' },
+  { clave: 'cancelada', etiqueta: 'Cancelado', badge: 'destructive' },
 ];
 
 // Fecha local AAAA-MM-DD para los <input type="date"> (valor inicial de los filtros, no un cálculo de negocio)

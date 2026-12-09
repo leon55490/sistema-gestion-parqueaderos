@@ -55,7 +55,7 @@ const reglasActualizarUsuario = [
   body('rol').optional().trim().isIn(['cliente', 'operador', 'administrador']).withMessage('El rol debe ser cliente, operador o administrador'),
 ];
 
-// Actualizar usuario (cliente solo su propio perfil sin cambiar rol; administrador a cualquiera)
+// Actualizar usuario: solo el propio usuario (nombre, correo, contraseña); el rol no se puede cambiar
 router.put('/:id', reglasActualizarUsuario, validar, usuarioController.actualizar);
 router.patch('/:id', reglasActualizarUsuario, validar, usuarioController.actualizar);
 

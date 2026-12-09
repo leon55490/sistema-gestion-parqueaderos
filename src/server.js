@@ -4,6 +4,7 @@
 import http from 'node:http';
 import app from './app.js';
 import { iniciarTiempoReal } from './tiemporeal.js';
+import { iniciarVencimientoReservas } from './vencimientoReservas.js';
 
 const servidor = http.createServer(app); // Express atiende las peticiones HTTP…
 iniciarTiempoReal(servidor);             // …y Socket.IO atiende las conexiones /socket.io/ del MISMO servidor
@@ -71,4 +72,7 @@ servidor.listen(PUERTO, () => {
   console.log('    GET    /api/reportes/recaudo-dia   → recaudo y ocupación del día (admin u operador)');
   console.log('    GET    /api/reportes/recaudo       → histórico por rango ?desde&hasta (solo admin)');
   console.log('');
+
+  // Cancela automáticamente las reservas cuyo vehículo no llegó dentro de la tolerancia
+  iniciarVencimientoReservas();
 });

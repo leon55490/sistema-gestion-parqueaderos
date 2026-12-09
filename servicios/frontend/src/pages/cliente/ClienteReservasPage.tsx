@@ -1,5 +1,5 @@
 // src/pages/cliente/ClienteReservasPage.tsx — Consulta de reservas propias, comprobante USD, foto de placa, edición y cancelación
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck2, DollarSign, Edit3, Eye, ExternalLink, XCircle } from 'lucide-react';
 import {
@@ -33,6 +33,8 @@ import {
   formatearUsd,
   inputLocalAIso,
   isoAInputLocal,
+  maximoIngresoInputLocal,
+  etiquetaEstadoReserva,
   textoLegible,
 } from '@/lib/utils';
 import {
@@ -49,6 +51,23 @@ const BADGE_RESERVA: Record<EstadoReserva, 'default' | 'warning' | 'success' | '
   cancelada: 'destructive',
 };
 
+const MS_HORA = 60 * 60 * 1000;
+
+// Hora de ingreso registrada por el operador/administrador (registro de portería abierto) de una reserva en curso
+function llegadaDe(r: Reserva): string | null {
+  return (r.entrada_salida ?? []).find((es) => !es.fecha_salida)?.fecha_entrada ?? null;
+}
+
+// Lo que va a pagar si sale ahora. Solo informativo: el valor real lo calcula el backend cuando
+// el operador registra la salida (mismo redondeo: hora siguiente, mínimo 1)
+function estimarSalida(r: Reserva) {
+  const llegada = llegadaDe(r);
+  if (!llegada) return null;
+  const horas = Math.max(1, Math.ceil((Date.now() - new Date(llegada).getTime()) / MS_HORA));
+  const precioHora = (r.reserva_espacio ?? []).reduce((acc, re) => acc + Number(re.tarifas?.precio_hora ?? 0), 0);
+  return { llegada, horas, valor: Math.max(1000, precioHora * horas) };
+}
+
 export function ClienteReservasPage() {
   const queryClient = useQueryClient();
 
@@ -63,6 +82,12 @@ export function ClienteReservasPage() {
   const [cambiarEspacios, setCambiarEspacios] = useState<boolean>(false);
   const [editItems, setEditItems] = useState<ItemEspacio[]>([]);
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
+  // Reloj de la página: refresca cada minuto el valor a pagar de las reservas en curso
+  const [, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    const intervalo = setInterval(() => setAhora(Date.now()), 60 * 1000);
+    return () => clearInterval(intervalo);
+  }, []);
 
   const reservasQuery = useQuery({
     queryKey: ['reservas', 'mias', { estado, desde, pagina }],
@@ -108,7 +133,7 @@ export function ClienteReservasPage() {
     }: {
       id: number;
       payload: {
-        vehiculoId?: number | null;
+        vehiculoId?: number;
         fechaInicio?: string;
         fechaFin?: string | null;
         items?: ItemEspacio[];
@@ -140,9 +165,14 @@ export function ClienteReservasPage() {
     editarMutation.mutate({
       id: reservaEditar.id,
       payload: {
-        vehiculoId: editVehiculoId ? Number(editVehiculoId) : null,
+        ...(editVehiculoId ? { vehiculoId: Number(editVehiculoId) } : {}),
         ...(editFechaInicio ? { fechaInicio: inputLocalAIso(editFechaInicio) } : {}),
-        fechaFin: editFechaFin ? inputLocalAIso(editFechaFin) : null,
+        // Salida opcional: si se borra y la reserva tenía una, se envía null para quitarla
+        ...(editFechaFin
+          ? { fechaFin: inputLocalAIso(editFechaFin) }
+          : reservaEditar.fecha_fin
+            ? { fechaFin: null }
+            : {}),
                 ...(cambiarEspacios ? { items: editItems } : {}),
       },
     });
@@ -176,10 +206,10 @@ export function ClienteReservasPage() {
                 className="w-40"
               >
                 <option value="">Todos los estados</option>
-                <option value="activa">Activa</option>
-                <option value="en_curso">En curso</option>
-                <option value="completada">Completada</option>
-                <option value="cancelada">Cancelada</option>
+                <option value="activa">Reservado</option>
+                <option value="en_curso">Ocupado</option>
+                <option value="completada">Finalizado</option>
+                <option value="cancelada">Cancelado</option>
               </Select>
               <Input
                 type="date"
@@ -237,12 +267,43 @@ export function ClienteReservasPage() {
                         </td>
                         <td className="py-3.5 pr-4 text-xs text-slate-500">
                           {formatearFechaHora(r.fecha_inicio)}
+                          {r.estado === 'activa' && r.limite_ingreso && (
+                            <span className="mt-0.5 block font-medium text-amber-700">
+                              Llegar antes de: {formatearFechaHora(r.limite_ingreso)}
+                            </span>
+                          )}
+                          {r.estado === 'en_curso' && llegadaDe(r) && (
+                            <span className="mt-0.5 block font-medium text-emerald-700">
+                              Ingresaste: {formatearFechaHora(llegadaDe(r))}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3.5 pr-4">
-                          <Badge variant={BADGE_RESERVA[r.estado]}>{r.estado}</Badge>
+                          <Badge variant={BADGE_RESERVA[r.estado]}>{etiquetaEstadoReserva(r.estado)}</Badge>
                         </td>
                         <td className="py-3.5 pr-4 font-semibold text-slate-900">
-                          {formatearCop(r.total)}
+                          {(() => {
+                            // En curso: lo acumulado desde el ingreso; completada: lo cobrado; activa: estimado
+                            const est = r.estado === 'en_curso' ? estimarSalida(r) : null;
+                            return est ? (
+                              <>
+                                {formatearCop(est.valor)}
+                                <span className="block text-[11px] font-medium text-amber-700">
+                                  A pagar hasta ahora ({est.horas} h)
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                {formatearCop(r.total)}
+                                {r.estado === 'completada' && (
+                                  <span className="block text-[11px] font-medium text-emerald-700">Pagado</span>
+                                )}
+                                {r.estado === 'activa' && (
+                                  <span className="block text-[11px] font-normal text-slate-500">Estimado</span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </td>
                         <td className="py-3.5 text-right">
                           <div className="inline-flex items-center gap-1.5">
@@ -276,7 +337,7 @@ export function ClienteReservasPage() {
                                     setMensajeOk(null);
                                     cancelarMutation.mutate(r.id);
                                   }}
-                                  title="Cancelar reserva activa"
+                                  title="Cancelar la reserva (solo mientras está Reservado)"
                                 >
                                   <XCircle className="h-3.5 w-3.5" />
                                   Cancelar
@@ -339,7 +400,7 @@ export function ClienteReservasPage() {
               <div>
                 <p className="text-xs text-slate-500">Estado actual</p>
                 <Badge variant={BADGE_RESERVA[detalleQuery.data.estado]} className="mt-1">
-                  {detalleQuery.data.estado}
+                  {etiquetaEstadoReserva(detalleQuery.data.estado)}
                 </Badge>
               </div>
               <div className="text-right">
@@ -444,7 +505,7 @@ export function ClienteReservasPage() {
         abierto={reservaEditar !== null}
         onCerrar={() => setReservaEditar(null)}
         titulo={reservaEditar ? `Editar Reserva #${reservaEditar.id}` : 'Editar Reserva'}
-        descripcion="Mientras la reserva esté activa puedes cambiar el vehículo, las fechas y los espacios."
+        descripcion="Mientras la reserva esté en Reservado puedes cambiar el vehículo, las fechas y los espacios."
       >
         <form onSubmit={guardarEdicion} className="space-y-4">
           <ApiErrorBanner error={editarMutation.error} />
@@ -452,10 +513,11 @@ export function ClienteReservasPage() {
             <Label htmlFor="edit-res-vehiculo">Vehículo asociado</Label>
             <Select
               id="edit-res-vehiculo"
+              required
               value={editVehiculoId}
               onChange={(e) => setEditVehiculoId(e.target.value)}
             >
-              <option value="">Sin vehículo</option>
+              <option value="">Selecciona el vehículo…</option>
               {(misVehiculosQuery.data?.datos ?? []).map((v) => (
                 <option key={v.id} value={v.id}>
                   {textoLegible(v.placa)} ({v.tipo})
@@ -464,16 +526,20 @@ export function ClienteReservasPage() {
             </Select>
           </div>
           <div>
-            <Label htmlFor="edit-res-inicio">Fecha de inicio</Label>
+            <Label htmlFor="edit-res-inicio">Fecha y hora de ingreso</Label>
             <Input
               id="edit-res-inicio"
               type="datetime-local"
+              required
+              max={maximoIngresoInputLocal()}
               value={editFechaInicio}
               onChange={(e) => setEditFechaInicio(e.target.value)}
             />
           </div>
           <div>
-            <Label htmlFor="edit-res-fin">Fecha de fin</Label>
+            <Label htmlFor="edit-res-fin">
+              Fecha y hora de salida <span className="font-normal text-slate-400">(opcional)</span>
+            </Label>
             <Input
               id="edit-res-fin"
               type="datetime-local"

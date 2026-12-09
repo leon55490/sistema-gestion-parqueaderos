@@ -98,6 +98,9 @@ export function AdminEspaciosPage() {
     },
   });
 
+  // El espacio que se edita está atado a una reserva abierta (no se cambia su estado ni su tipo a mano)
+  const enUso = editando?.estado === 'reservado' || editando?.estado === 'ocupado';
+
   const abrirCrear = () => {
     guardarMutation.reset();
     setEditando(null);
@@ -259,11 +262,16 @@ export function AdminEspaciosPage() {
             </div>
             <div>
               <Label htmlFor="esp-tipo">Tipo</Label>
-              <Select id="esp-tipo" {...form.register('tipo')}>
-                <option value="carro">Carro</option>
-                <option value="moto">Moto</option>
-                <option value="bicicleta">Bicicleta</option>
-              </Select>
+              {enUso && editando ? (
+                // Sin <Select> deshabilitado: react-hook-form no envía campos disabled y el tipo se conserva del reset
+                <p id="esp-tipo" className="py-2 text-sm capitalize text-slate-700">{editando.tipo}</p>
+              ) : (
+                <Select id="esp-tipo" {...form.register('tipo')}>
+                  <option value="carro">Carro</option>
+                  <option value="moto">Moto</option>
+                  <option value="bicicleta">Bicicleta</option>
+                </Select>
+              )}
             </div>
           </div>
           <div>
@@ -275,12 +283,20 @@ export function AdminEspaciosPage() {
           </div>
           <div>
             <Label htmlFor="esp-est">Estado</Label>
-            <Select id="esp-est" {...form.register('estado')}>
-              <option value="libre">Libre</option>
-              <option value="reservado">Reservado</option>
-              <option value="ocupado">Ocupado</option>
-              <option value="mantenimiento">Mantenimiento</option>
-            </Select>
+            {/* Reservado y ocupado los asigna el flujo de reservas; a mano solo libre ↔ mantenimiento */}
+            {!enUso && (
+              <Select id="esp-est" {...form.register('estado')}>
+                <option value="libre">Libre</option>
+                <option value="mantenimiento">Mantenimiento</option>
+              </Select>
+            )}
+            {enUso && editando && (
+              <p id="esp-est" className="mt-1 text-xs text-slate-500">
+                <Badge variant={BADGE_ESTADO[editando.estado]}>{editando.estado}</Badge>{' '}
+                Este espacio tiene una reserva abierta: su estado y su tipo cambian solo con la llegada,
+                la salida o la cancelación de esa reserva.
+              </p>
+            )}
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setModalAbierto(false)}>
@@ -312,10 +328,7 @@ export function AdminEspaciosPage() {
               <strong>Hora:</strong> {formatearCop(espacioUsdQuery.data.precioHora.cop)} ·{' '}
               {formatearUsd(espacioUsdQuery.data.precioHora.usd)}
             </p>
-            <p>
-              <strong>Día:</strong> {formatearCop(espacioUsdQuery.data.precioDia.cop)} ·{' '}
-              {formatearUsd(espacioUsdQuery.data.precioDia.usd)}
-            </p>
+            <p className="text-xs text-slate-500">Se cobra por hora: horas × precio por hora.</p>
           </div>
         ) : null}
       </Modal>

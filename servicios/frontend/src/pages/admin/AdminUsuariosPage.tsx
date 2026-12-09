@@ -1,16 +1,13 @@
-// src/pages/admin/AdminUsuariosPage.tsx — CRUD completo de usuarios y roles (/api/usuarios)
+// src/pages/admin/AdminUsuariosPage.tsx — Listar, crear y eliminar usuarios (/api/usuarios).
+// El administrador no edita cuentas ajenas: los datos personales los cambia cada usuario desde
+// Mi Perfil y el rol queda fijo desde la creación (para otro rol se crea una cuenta nueva).
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Edit3, Plus, Trash2, Users } from 'lucide-react';
-import {
-  actualizarUsuarioApi,
-  crearUsuarioApi,
-  eliminarUsuarioApi,
-  listarUsuariosApi,
-} from '@/services/endpoints';
+import { Plus, Trash2, Users } from 'lucide-react';
+import { crearUsuarioApi, eliminarUsuarioApi, listarUsuariosApi } from '@/services/endpoints';
 import {
   Alert,
   ApiErrorBanner,
@@ -34,7 +31,7 @@ import type { Usuario } from '@/types/api';
 const usuarioFormSchema = z.object({
   nombre: z.string().trim().min(1, 'El nombre es obligatorio').max(80),
   correo: z.string().trim().email('Correo inválido'),
-  password: z.string().optional(),
+  password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
   rol: z.enum(['cliente', 'operador', 'administrador']),
 });
 
@@ -44,7 +41,8 @@ export function AdminUsuariosPage() {
   const queryClient = useQueryClient();
 
   const [modalAbierto, setModalAbierto] = useState(false);
-  const [editando, setEditando] = useState<Usuario | null>(null);
+  // Usuario pendiente de confirmar su eliminación (null = sin diálogo abierto)
+  const [porEliminar, setPorEliminar] = useState<Usuario | null>(null);
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
 
   const usuariosQuery = useQuery({
@@ -58,54 +56,32 @@ export function AdminUsuariosPage() {
   });
 
   const guardarMutation = useMutation({
-    mutationFn: async (values: UsuarioFormValues) => {
-      if (editando) {
-        return actualizarUsuarioApi(editando.id, {
-          nombre: values.nombre,
-          correo: values.correo,
-          rol: values.rol,
-          ...(values.password ? { password: values.password } : {}),
-        });
-      }
-      return crearUsuarioApi({
+    mutationFn: (values: UsuarioFormValues) =>
+      crearUsuarioApi({
         nombre: values.nombre,
         correo: values.correo,
-        password: values.password ?? '',
+        password: values.password,
         rol: values.rol,
-      });
-    },
-    onSuccess: () => {
+      }),
+    onSuccess: (nuevo) => {
       setModalAbierto(false);
-      setMensajeOk(editando ? 'Usuario actualizado.' : 'Usuario creado.');
-      setEditando(null);
+      setMensajeOk(`Usuario #${nuevo.id} creado como ${nuevo.rol}.`);
       void queryClient.invalidateQueries({ queryKey: ['usuarios'] });
     },
   });
 
   const eliminarMutation = useMutation({
     mutationFn: eliminarUsuarioApi,
-    onSuccess: () => {
-      setMensajeOk('Usuario eliminado correctamente.');
+    onSuccess: (_resp, id) => {
+      setMensajeOk(`Usuario #${id} eliminado correctamente.`);
+      setPorEliminar(null);
       void queryClient.invalidateQueries({ queryKey: ['usuarios'] });
     },
   });
 
   const abrirCrear = () => {
     guardarMutation.reset();
-    setEditando(null);
     form.reset({ nombre: '', correo: '', password: '', rol: 'cliente' });
-    setModalAbierto(true);
-  };
-
-  const abrirEditar = (u: Usuario) => {
-    guardarMutation.reset();
-    setEditando(u);
-    form.reset({
-      nombre: textoLegible(u.nombre),
-      correo: u.correo,
-      password: '',
-      rol: u.rol,
-    });
     setModalAbierto(true);
   };
 
@@ -118,6 +94,8 @@ export function AdminUsuariosPage() {
             Administración de cuentas <code className="font-mono">cliente</code>,{' '}
             <code className="font-mono">operador</code> (portería) y{' '}
             <code className="font-mono">administrador</code> sin exposición de hashes de contraseña.
+            El rol se elige al crear la cuenta y no se puede cambiar: para otro rol se crea una
+            cuenta nueva.
           </p>
         </div>
         <Button onClick={abrirCrear}>
@@ -127,7 +105,7 @@ export function AdminUsuariosPage() {
       </div>
 
       {mensajeOk && <Alert variant="success">{mensajeOk}</Alert>}
-      <ApiErrorBanner error={usuariosQuery.error || eliminarMutation.error} />
+      <ApiErrorBanner error={usuariosQuery.error} />
 
       <Card>
         <CardHeader>
@@ -173,19 +151,14 @@ export function AdminUsuariosPage() {
                       </td>
                       <td className="py-3 text-right">
                         <div className="inline-flex gap-1.5">
-                          <Button size="sm" variant="outline" onClick={() => abrirEditar(u)}>
-                            <Edit3 className="h-3.5 w-3.5" />
-                            Editar
-                          </Button>
                           <Button
                             size="sm"
                             variant="destructive"
-                            cargando={
-                              eliminarMutation.isPending && eliminarMutation.variables === u.id
-                            }
+                            title="Eliminar la cuenta"
                             onClick={() => {
                               setMensajeOk(null);
-                              eliminarMutation.mutate(u.id);
+                              eliminarMutation.reset();
+                              setPorEliminar(u);
                             }}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -204,7 +177,7 @@ export function AdminUsuariosPage() {
       <Modal
         abierto={modalAbierto}
         onCerrar={() => setModalAbierto(false)}
-        titulo={editando ? `Editar Usuario #${editando.id}` : 'Crear Nuevo Usuario'}
+        titulo="Crear Nuevo Usuario"
       >
         <form
           onSubmit={form.handleSubmit((vals) => {
@@ -229,15 +202,16 @@ export function AdminUsuariosPage() {
             )}
           </div>
           <div>
-            <Label>
-              {editando ? 'Nueva contraseña (opcional)' : 'Contraseña (mín. 6 caracteres)'}
-            </Label>
+            <Label>Contraseña (mín. 6 caracteres)</Label>
             <Input
               type="password"
               autoComplete="new-password"
-              placeholder={editando ? 'Sin cambios si se deja vacío' : '••••••••'}
+              placeholder="••••••••"
               {...form.register('password')}
             />
+            {form.formState.errors.password && (
+              <p className="mt-1 text-xs text-red-600">{form.formState.errors.password.message}</p>
+            )}
           </div>
           <div>
             <Label>Rol en el sistema</Label>
@@ -246,16 +220,69 @@ export function AdminUsuariosPage() {
               <option value="operador">operador (portería)</option>
               <option value="administrador">administrador</option>
             </Select>
+            <p className="mt-1 text-xs text-slate-500">
+              El rol no se puede cambiar después: elígelo con cuidado.
+            </p>
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setModalAbierto(false)}>
               Cancelar
             </Button>
             <Button type="submit" cargando={guardarMutation.isPending}>
-              {editando ? 'Guardar cambios' : 'Crear usuario'}
+              Crear usuario
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Confirmación antes de eliminar una cuenta (acción irreversible) */}
+      <Modal
+        abierto={porEliminar !== null}
+        onCerrar={() => {
+          if (!eliminarMutation.isPending) setPorEliminar(null);
+        }}
+        titulo="Eliminar usuario"
+      >
+        {porEliminar && (
+          <div className="space-y-4">
+            <ApiErrorBanner error={eliminarMutation.error} />
+            <p className="text-sm text-slate-700">
+              ¿Seguro que quieres eliminar esta cuenta? Esta acción{' '}
+              <span className="font-semibold">no se puede deshacer</span>.
+            </p>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+              <p className="font-semibold text-slate-900">
+                #{porEliminar.id} · {textoLegible(porEliminar.nombre)}
+              </p>
+              <p className="text-slate-600">{porEliminar.correo}</p>
+              <div className="mt-1.5">
+                <Badge variant={BADGE_ROL[porEliminar.rol]}>{porEliminar.rol}</Badge>
+              </div>
+            </div>
+            <p className="text-xs text-slate-500">
+              No se puede eliminar una cuenta que tenga vehículos o reservas registradas.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={eliminarMutation.isPending}
+                onClick={() => setPorEliminar(null)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                cargando={eliminarMutation.isPending}
+                onClick={() => eliminarMutation.mutate(porEliminar.id)}
+              >
+                <Trash2 className="h-4 w-4" />
+                Sí, eliminar
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

@@ -3,18 +3,18 @@
 // Opciones = espacios actuales de la reserva + espacios que el backend reporta como libres (GET /api/espacios?estado=libre).
 import { useQuery } from '@tanstack/react-query';
 import { listarEspaciosApi } from '@/services/endpoints';
-import { Input, Skeleton } from '@/components/ui/primitives';
+import { Skeleton } from '@/components/ui/primitives';
 import { cn, textoLegible } from '@/lib/utils';
 import type { Espacio, Reserva } from '@/types/api';
 
+// Las horas no se piden por espacio: el backend las calcula con la ventana ingreso → salida de la reserva
 export interface ItemEspacio {
   espacioId: number;
-  horas: number;
 }
 
-// Items iniciales: los espacios que la reserva tiene hoy (las horas no las guarda el backend; se piden de nuevo)
+// Items iniciales: los espacios que la reserva tiene hoy
 export function itemsActualesDe(reserva: Reserva): ItemEspacio[] {
-  return (reserva.reserva_espacio ?? []).map((re) => ({ espacioId: Number(re.espacio_id), horas: 1 }));
+  return (reserva.reserva_espacio ?? []).map((re) => ({ espacioId: Number(re.espacio_id) }));
 }
 
 export function EditorEspaciosReserva({
@@ -44,12 +44,8 @@ export function EditorEspaciosReserva({
 
   const alternar = (id: number) => {
     onChange(
-      seleccionado(id) ? items.filter((i) => i.espacioId !== id) : [...items, { espacioId: id, horas: 1 }]
+      seleccionado(id) ? items.filter((i) => i.espacioId !== id) : [...items, { espacioId: id }]
     );
-  };
-
-  const cambiarHoras = (id: number, horas: number) => {
-    onChange(items.map((i) => (i.espacioId === id ? { ...i, horas: Math.max(1, Math.floor(horas) || 1) } : i)));
   };
 
   if (libresQuery.isLoading) return <Skeleton className="h-28 w-full" />;
@@ -80,25 +76,13 @@ export function EditorEspaciosReserva({
                   {esActual && <span className="ml-1.5 text-[10px] font-semibold text-blue-700">ACTUAL</span>}
                 </span>
               </label>
-              {item && (
-                <label className="flex items-center gap-1.5">
-                  <span className="text-slate-500">Horas</span>
-                  <Input
-                    type="number"
-                    min={1}
-                    value={item.horas}
-                    onChange={(e) => cambiarHoras(Number(esp.id), Number(e.target.value))}
-                    className="h-8 w-16"
-                  />
-                </label>
-              )}
             </div>
           );
         })}
       </div>
       <p className="text-[11px] text-slate-500">
         El servidor libera los espacios anteriores y reserva los seleccionados en una sola transacción, y
-        recalcula el precio con la tarifa vigente. Si un espacio ya no está libre, rechaza el cambio y la
+        recalcula el precio con la tarifa vigente y las horas entre el ingreso y la salida. Si un espacio ya no está libre, rechaza el cambio y la
         reserva queda como estaba.
       </p>
     </div>

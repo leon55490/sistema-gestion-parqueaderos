@@ -59,12 +59,28 @@ router.get(
 router.post(
   '/',
   autenticar,
-  body('vehiculoId').optional().isInt({ min: 1 }).withMessage('vehiculoId debe ser un entero positivo').toInt(),
-  body('fechaInicio').optional().isISO8601().withMessage('fechaInicio debe ser una fecha ISO8601 válida'),
-  body('fechaFin').optional().isISO8601().withMessage('fechaFin debe ser una fecha ISO8601 válida'),
+  // El vehículo es obligatorio: define qué tipo de espacio se puede reservar (carro, moto o bicicleta)
+  body('vehiculoId')
+    .exists({ values: 'falsy' })
+    .withMessage('Debes indicar el vehículo (vehiculoId) con el que vas a usar el espacio')
+    .bail()
+    .isInt({ min: 1 })
+    .withMessage('vehiculoId debe ser un entero positivo')
+    .toInt(),
+  // Hora de ingreso obligatoria: si no ingresa dentro de la tolerancia, la reserva se cancela automáticamente.
+  // La hora de salida es opcional (casi nunca se sabe cuánto se va a demorar): al salir se cobra el tiempo real
+  body('fechaInicio')
+    .exists({ values: 'falsy' })
+    .withMessage('Debes indicar la fecha y hora de ingreso (fechaInicio)')
+    .bail()
+    .isISO8601()
+    .withMessage('fechaInicio debe ser una fecha ISO8601 válida'),
+  body('fechaFin')
+    .optional({ values: 'falsy' })
+    .isISO8601()
+    .withMessage('fechaFin debe ser una fecha ISO8601 válida'),
   body('items').isArray({ min: 1 }).withMessage('items debe ser un arreglo con al menos un espacio'),
   body('items.*.espacioId').isInt({ min: 1 }).withMessage('espacioId debe ser un entero positivo').toInt(),
-  body('items.*.horas').optional().isInt({ min: 1 }).withMessage('La cantidad mínima de horas es 1').toInt(),
   validar,
   controlador.crear
 );
@@ -81,7 +97,8 @@ router.post(
   controlador.subirFotoPlaca
 );
 
-// Semana 9: Registrar salida del vehículo, liberar espacio y enviar recibo por correo (administrador u operador)
+// Semana 9: Registrar salida del vehículo, cobrar el tiempo real (ingreso → salida), liberar espacio
+// y enviar recibo por correo (administrador u operador)
 router.post(
   '/:id/salida',
   autenticar,
@@ -117,19 +134,17 @@ router.put(
   '/:id',
   autenticar,
   param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo'),
+  // Se puede cambiar el vehículo, pero no dejar la reserva sin vehículo (null no se acepta)
   body('vehiculoId')
-    .optional({ values: 'null' })
+    .optional()
     .isInt({ min: 1 })
     .withMessage('vehiculoId debe ser un entero positivo')
     .toInt(),
   body('fechaInicio').optional().isISO8601().withMessage('fechaInicio debe ser una fecha ISO8601 válida'),
-  body('fechaFin')
-    .optional({ values: 'null' })
-    .isISO8601()
-    .withMessage('fechaFin debe ser una fecha ISO8601 válida'),
+  // La hora de salida es opcional: null la quita
+  body('fechaFin').optional({ values: 'null' }).isISO8601().withMessage('fechaFin debe ser una fecha ISO8601 válida'),
   body('items').optional().isArray({ min: 1 }).withMessage('items debe ser un arreglo con al menos un espacio'),
   body('items.*.espacioId').isInt({ min: 1 }).withMessage('espacioId debe ser un entero positivo').toInt(),
-  body('items.*.horas').optional().isInt({ min: 1 }).withMessage('La cantidad mínima de horas es 1').toInt(),
   validar,
   controlador.actualizar
 );

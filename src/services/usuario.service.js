@@ -172,9 +172,13 @@ export async function crearUsuario({ nombre, correo, password, rol = 'cliente' }
 }
 
 export async function actualizarUsuario(id, datos, solicitante) {
-  // Control de acceso antes de revelar si otro ID existe o no
-  if (solicitante && solicitante.rol !== 'administrador' && Number(solicitante.id) !== Number(id)) {
-    throw prohibido('No tienes permiso para modificar el perfil de otro usuario');
+  // Cada cuenta solo la modifica su dueño (desde Mi Perfil), sin importar el rol de quien lo pida.
+  // Sobre otras cuentas el administrador solo puede crearlas o eliminarlas.
+  // Se valida antes de buscar el ID para no revelar si otro usuario existe.
+  if (solicitante && Number(solicitante.id) !== Number(id)) {
+    throw prohibido(
+      'Solo el propio usuario puede modificar su cuenta desde Mi Perfil; el administrador solo puede crear o eliminar cuentas',
+    );
   }
 
   const actual = await prisma.usuarios.findUnique({
@@ -183,13 +187,11 @@ export async function actualizarUsuario(id, datos, solicitante) {
   });
   if (!actual) throw noEncontrado('Usuario no encontrado');
 
-  if (
-    datos.rol !== undefined &&
-    solicitante &&
-    solicitante.rol !== 'administrador' &&
-    datos.rol.trim().toLowerCase() !== actual.rol
-  ) {
-    throw prohibido('Solo un administrador puede cambiar el rol de un usuario');
+  // El rol queda fijo desde la creación: para otro rol se crea una cuenta nueva
+  if (datos.rol !== undefined && String(datos.rol).trim().toLowerCase() !== actual.rol) {
+    throw prohibido(
+      'El rol de una cuenta no se puede cambiar; para otro rol hay que crear una cuenta nueva',
+    );
   }
 
   const data = {};
@@ -225,14 +227,6 @@ export async function actualizarUsuario(id, datos, solicitante) {
       throw datosInvalidos('La contraseña debe tener al menos 6 caracteres');
     }
     data.password = await bcrypt.hash(datos.password, 10);
-  }
-
-  if (datos.rol !== undefined && (!solicitante || solicitante.rol === 'administrador')) {
-    const rolLimpio = String(datos.rol).trim().toLowerCase();
-    if (!ROLES_VALIDOS.includes(rolLimpio)) {
-      throw datosInvalidos(`El rol debe ser uno de: ${ROLES_VALIDOS.join(', ')}`);
-    }
-    data.rol = rolLimpio;
   }
 
   const actualizado = await prisma.usuarios.update({

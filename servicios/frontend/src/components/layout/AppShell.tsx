@@ -1,5 +1,5 @@
 // src/components/layout/AppShell.tsx — Layout SaaS profesional con Sidebar responsive, Header de usuario y Monitor Socket.IO
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -25,6 +25,7 @@ import { Badge, Button } from '@/components/ui/primitives';
 import { cn, textoLegible } from '@/lib/utils';
 import { BADGE_ROL } from '@/lib/roles';
 import { esPersonal } from '@/components/layout/ProtectedRoute';
+import { NotificacionesMenu, presentacionNotificacion } from '@/components/layout/NotificacionesMenu';
 
 interface ItemNavegacion {
   to: string;
@@ -63,11 +64,13 @@ const MENU_CLIENTE: ItemNavegacion[] = [
 
 export function AppShell() {
   const { usuario, cerrarSesion } = useAuth();
-  const { conectado, socketId, eventos, avisoReciente, descartarAviso, limpiarEventos } = useSocket();
+  const { conectado, socketId, eventos, avisoReciente, descartarAviso, limpiarEventos, noLeidas } =
+    useSocket();
   const navigate = useNavigate();
 
   const [sidebarMovilAbierto, setSidebarMovilAbierto] = useState(false);
   const [monitorSocketAbierto, setMonitorSocketAbierto] = useState(false);
+  const [notificacionesAbiertas, setNotificacionesAbiertas] = useState(false);
   const [cerrandoSesion, setCerrandoSesion] = useState(false);
 
   const items =
@@ -77,6 +80,19 @@ export function AppShell() {
         ? MENU_OPERADOR
         : MENU_CLIENTE;
   const secciones = Array.from(new Set(items.map((i) => i.seccion)));
+
+  // Contador de no leídas en el título de la pestaña, p. ej. "(2) ParkControl…", para notarlo desde otra pestaña
+  useEffect(() => {
+    const tituloBase = document.title.replace(/^\(\d+\+?\) /, '');
+    document.title = noLeidas > 0 ? `(${noLeidas > 9 ? '9+' : noLeidas}) ${tituloBase}` : tituloBase;
+  }, [noLeidas]);
+
+  useEffect(
+    () => () => {
+      document.title = document.title.replace(/^\(\d+\+?\) /, '');
+    },
+    []
+  );
 
   const manejarLogout = async () => {
     setCerrandoSesion(true);
@@ -216,6 +232,11 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-3">
+            <NotificacionesMenu
+              abierto={notificacionesAbiertas}
+              onAbrir={() => setNotificacionesAbiertas(true)}
+              onCerrar={() => setNotificacionesAbiertas(false)}
+            />
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-slate-900 leading-tight">
                 {textoLegible(usuario?.nombre)}
@@ -300,15 +321,24 @@ export function AppShell() {
       {avisoReciente && (
         <div className="fixed bottom-5 right-5 z-40 max-w-sm rounded-xl border border-blue-200 bg-white p-4 shadow-lg">
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                descartarAviso();
+                setNotificacionesAbiertas(true);
+              }}
+              className="flex items-start gap-2.5 text-left cursor-pointer"
+              title="Ver todas las notificaciones"
+            >
               <Radio className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-                  Actualización en tiempo real ({avisoReciente.evento})
+                  {presentacionNotificacion(avisoReciente.evento).titulo}
                 </p>
                 <p className="mt-0.5 text-xs text-slate-700">{avisoReciente.descripcion}</p>
+                <p className="mt-1 text-[11px] font-medium text-blue-600">Ver notificaciones</p>
               </div>
-            </div>
+            </button>
             <button
               type="button"
               onClick={descartarAviso}

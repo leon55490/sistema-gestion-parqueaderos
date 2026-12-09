@@ -33,7 +33,7 @@ import {
   Modal,
   Skeleton,
 } from '@/components/ui/primitives';
-import { extraerErrorApi, formatearCop, formatearFechaHora, textoLegible } from '@/lib/utils';
+import { etiquetaEstadoReserva, extraerErrorApi, formatearCop, formatearFechaHora, textoLegible } from '@/lib/utils';
 import type { EstadoEspacio, Reserva } from '@/types/api';
 
 const ESTILOS_CELDA: Record<EstadoEspacio, string> = {
@@ -85,8 +85,8 @@ export function AdminOperacionesPage() {
     onSuccess: (res) => {
       setResultadoOperacion({
         tipo: 'success',
-        titulo: `Ingreso registrado — Reserva #${res.id}`,
-        detalle: `La reserva pasó a "${res.estado}" y el espacio quedó marcado como ocupado.`,
+        titulo: `Llegada registrada — Reserva #${res.id}`,
+        detalle: `La reserva pasó a ${etiquetaEstadoReserva(res.estado)}; ya no se puede cancelar.`,
       });
       refrescarTodo();
     },
@@ -99,8 +99,8 @@ export function AdminOperacionesPage() {
       setArchivoFoto(null);
       setResultadoOperacion({
         tipo: 'success',
-        titulo: `Ingreso con fotografía registrado — Reserva #${res.id}`,
-        detalle: `Foto guardada en ${res.foto_placa_url ?? '/imagenes/placas'} y estado actualizado a "${res.estado}".`,
+        titulo: `Llegada con fotografía registrada — Reserva #${res.id}`,
+        detalle: `Foto guardada en ${res.foto_placa_url ?? '/imagenes/placas'} y la reserva está ${etiquetaEstadoReserva(res.estado)}.`,
       });
       refrescarTodo();
     },
@@ -111,8 +111,8 @@ export function AdminOperacionesPage() {
     onSuccess: (res) => {
       setResultadoOperacion({
         tipo: 'success',
-        titulo: `Salida aprobada y talanquera abierta — Reserva #${res.id}`,
-        detalle: `Cobro liquidado por el servidor: ${formatearCop(res.total)} · Comprobante de pago: ${res.pago_ref ?? 'N/A'}.`,
+        titulo: `Reserva #${res.id} finalizada — salida registrada`,
+        detalle: `Total a pagar: ${formatearCop(res.total)} · Comprobante de pago: ${res.pago_ref ?? 'N/A'}. El espacio quedó disponible.`,
       });
       refrescarTodo();
     },
@@ -128,7 +128,7 @@ export function AdminOperacionesPage() {
         setResultadoOperacion({
           tipo: 'error',
           titulo: 'Contingencia Operativa — HTTP 503 (Servicio de Pagos No Disponible)',
-          detalle: `${info.mensaje}. La reserva permanece en curso sin cargos huérfanos.`,
+          detalle: `${info.mensaje}. La reserva sigue Ocupado sin cargos huérfanos.`,
         });
       } else {
         setResultadoOperacion({
@@ -227,12 +227,13 @@ export function AdminOperacionesPage() {
             Reservas Activas y Vehículos en el Parqueadero
             {pagEnCurso && pagActivas && (
               <span className="ml-2 text-xs font-normal text-slate-500">
-                ({pagEnCurso.total} en curso · {pagActivas.total} por ingresar)
+                ({pagEnCurso.total} ocupado · {pagActivas.total} reservado)
               </span>
             )}
           </CardTitle>
           <CardDescription>
-            Registra el ingreso (con o sin fotografía de placa) y ejecuta la salida con cobro en el microservicio de pagos.
+            Reservado → registra la llegada (con o sin foto de placa). Ocupado → registra la salida: se calcula el tiempo y el
+            valor a pagar.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -284,7 +285,7 @@ export function AdminOperacionesPage() {
                         <td className="py-3.5 pr-4 font-semibold">{celdas}</td>
                         <td className="py-3.5 pr-4">
                           <Badge variant={r.estado === 'activa' ? 'default' : 'warning'}>
-                            {r.estado}
+                            {etiquetaEstadoReserva(r.estado)}
                           </Badge>
                         </td>
                         <td className="py-3.5 pr-4">
@@ -314,7 +315,7 @@ export function AdminOperacionesPage() {
                               }}
                             >
                               <Camera className="h-3.5 w-3.5" />
-                              {r.estado === 'activa' ? 'Ingreso + Foto' : 'Actualizar Foto'}
+                              {r.estado === 'activa' ? 'Llegada + foto' : 'Actualizar foto'}
                             </Button>
 
                             {r.estado === 'activa' && (
@@ -328,21 +329,24 @@ export function AdminOperacionesPage() {
                                 onClick={() => ingresoSinFotoMutation.mutate(r.id)}
                               >
                                 <LogIn className="h-3.5 w-3.5" />
-                                Ingreso rápido
+                                Registrar llegada
                               </Button>
                             )}
 
-                            <Button
-                              size="sm"
-                              variant="success"
-                              cargando={
-                                salidaMutation.isPending && salidaMutation.variables === r.id
-                              }
-                              onClick={() => salidaMutation.mutate(r.id)}
-                            >
-                              <DoorOpen className="h-3.5 w-3.5" />
-                              Registrar Salida y Cobrar
-                            </Button>
+                            {/* La salida solo aparece después de registrar el ingreso (reserva en curso) */}
+                            {r.estado === 'en_curso' && (
+                              <Button
+                                size="sm"
+                                variant="success"
+                                cargando={
+                                  salidaMutation.isPending && salidaMutation.variables === r.id
+                                }
+                                onClick={() => salidaMutation.mutate(r.id)}
+                              >
+                                <DoorOpen className="h-3.5 w-3.5" />
+                                Registrar salida y cobrar
+                              </Button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -356,8 +360,8 @@ export function AdminOperacionesPage() {
           {((pagEnCurso?.totalPaginas ?? 0) > 1 || (pagActivas?.totalPaginas ?? 0) > 1) && (
             <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500 sm:flex-row sm:justify-between">
               {[
-                { etiqueta: 'En curso', pag: pagEnCurso, set: setPaginaEnCurso },
-                { etiqueta: 'Por ingresar', pag: pagActivas, set: setPaginaActivas },
+                { etiqueta: 'Ocupado', pag: pagEnCurso, set: setPaginaEnCurso },
+                { etiqueta: 'Reservado', pag: pagActivas, set: setPaginaActivas },
               ]
                 .filter((g) => (g.pag?.totalPaginas ?? 0) > 1)
                 .map((g) => (

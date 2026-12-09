@@ -37,9 +37,13 @@ await fetch(`${API}/espacios/${id}`, {
 
 // 2. Disparar 20 reservas simultáneas sobre el mismo espacio, autenticadas con el JWT de Carlos
 // (el usuarioId sale de req.usuario.id en el servidor, nunca del body)
+// Ventana obligatoria de ingreso/salida: ingreso en 10 minutos, salida 2 horas después
+const ingreso = new Date(Date.now() + 10 * 60 * 1000);
 const reserva = {
   vehiculoId: 1,
-  items: [{ espacioId: Number(id), horas: 2 }],
+  fechaInicio: ingreso.toISOString(),
+  fechaFin: new Date(ingreso.getTime() + 2 * 60 * 60 * 1000).toISOString(),
+  items: [{ espacioId: Number(id) }],
 };
 
 const codigos = await Promise.all(

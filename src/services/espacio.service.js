@@ -14,6 +14,9 @@ function invalidarCacheDia() {
 
 export const TIPOS_VALIDOS   = ['carro', 'moto', 'bicicleta'];
 export const ESTADOS_VALIDOS = ['libre', 'ocupado', 'reservado', 'mantenimiento'];
+// 'reservado' y 'ocupado' los maneja el flujo de reservas (crear, llegada, salida, cancelar);
+// a mano el administrador solo alterna entre 'libre' y 'mantenimiento'.
+const ESTADOS_MANUALES = ['libre', 'mantenimiento'];
 
 function formatearEspacio(espacio) {
   if (!espacio) return null;
@@ -84,6 +87,9 @@ export async function crear(datos) {
   if (datos.estado && !ESTADOS_VALIDOS.includes(datos.estado)) {
     throw datosInvalidos('El estado especificado no es válido');
   }
+  if (datos.estado && !ESTADOS_MANUALES.includes(datos.estado)) {
+    throw datosInvalidos('Un espacio nuevo solo puede crearse libre o en mantenimiento');
+  }
 
   const numeroLimpio = datos.numero.trim();
   const espacioExistente = await prisma.espacios.findUnique({
@@ -116,13 +122,29 @@ export async function actualizar(id, datos) {
   const espacio = await obtenerPorId(id);
   if (!espacio) return null;
 
+  // Un espacio reservado u ocupado está atado a una reserva abierta: su tipo y su estado no se tocan a mano
+  // (liberarlo a mano permitiría que otro cliente lo reserve encima de la reserva vigente).
+  const enUso = !ESTADOS_MANUALES.includes(espacio.estado);
+
   if (datos.tipo !== undefined) {
     if (!TIPOS_VALIDOS.includes(datos.tipo)) throw datosInvalidos('Tipo inválido');
-    if (espacio.estado === 'ocupado') throw conflicto('No se puede cambiar el tipo de un espacio ocupado');
+    if (enUso && datos.tipo !== espacio.tipo) {
+      throw conflicto(`No se puede cambiar el tipo de un espacio ${espacio.estado}: tiene una reserva abierta`);
+    }
   }
 
   if (datos.estado !== undefined && !ESTADOS_VALIDOS.includes(datos.estado)) {
     throw datosInvalidos('Estado inválido');
+  }
+  if (datos.estado !== undefined && datos.estado !== espacio.estado) {
+    if (enUso) {
+      throw conflicto(
+        `El espacio está ${espacio.estado} por una reserva abierta; su estado cambia solo con la llegada, la salida o la cancelación de esa reserva`
+      );
+    }
+    if (!ESTADOS_MANUALES.includes(datos.estado)) {
+      throw datosInvalidos('A mano un espacio solo puede pasar a libre o a mantenimiento; reservado y ocupado los asigna el flujo de reservas');
+    }
   }
 
   if (datos.numero !== undefined) {
@@ -170,6 +192,13 @@ export async function eliminar(id) {
   }
   if (espacio.estado === 'reservado') {
     throw conflicto('No se puede eliminar un espacio reservado');
+  }
+  // Con reservas en su historial (cobros, reportes) no se borra: se deja en mantenimiento para sacarlo de servicio
+  const usosEnReservas = await prisma.reserva_espacio.count({ where: { espacio_id: BigInt(id) } });
+  if (usosEnReservas > 0) {
+    throw conflicto(
+      'No se puede eliminar un espacio con historial de reservas; ponlo en mantenimiento para sacarlo de servicio'
+    );
   }
 
   await prisma.espacios.delete({

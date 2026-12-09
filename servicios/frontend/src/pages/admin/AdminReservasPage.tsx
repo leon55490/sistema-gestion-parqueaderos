@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck2, Edit3, Eye, ExternalLink, Plus, Trash2, XCircle } from 'lucide-react';
+import { CalendarCheck2, Edit3, Eye, ExternalLink, LogIn, LogOut, Plus, Trash2, XCircle } from 'lucide-react';
 import {
   actualizarReservaApi,
   cambiarEstadoReservaApi,
@@ -33,6 +33,9 @@ import {
   Skeleton,
 } from '@/components/ui/primitives';
 import {
+  ahoraInputLocal,
+  maximoIngresoInputLocal,
+  etiquetaEstadoReserva,
   formatearCop,
   formatearFechaHora,
   formatearUsd,
@@ -67,7 +70,8 @@ export function AdminReservasPage() {
   const [detalleId, setDetalleId] = useState<number | null>(null);
   const [modalCrear, setModalCrear] = useState<boolean>(false);
   const [nuevoEspacioId, setNuevoEspacioId] = useState<string>('');
-  const [nuevasHoras, setNuevasHoras] = useState<number>(1);
+  const [nuevoIngreso, setNuevoIngreso] = useState<string>('');
+  const [nuevaSalida, setNuevaSalida] = useState<string>('');
   const [nuevoVehiculoId, setNuevoVehiculoId] = useState<string>('');
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
   const [reservaEditar, setReservaEditar] = useState<Reserva | null>(null);
@@ -139,7 +143,11 @@ export function AdminReservasPage() {
     mutationFn: ({ id, nuevoEstado }: { id: number; nuevoEstado: 'en_curso' | 'completada' | 'cancelada' }) =>
       cambiarEstadoReservaApi(id, nuevoEstado),
     onSuccess: (res) => {
-      setMensajeOk(`Reserva #${res.id} actualizada a "${res.estado}".`);
+      setMensajeOk(
+        res.estado === 'completada'
+          ? `Reserva #${res.id} finalizada. Total a pagar: ${formatearCop(res.total)}${res.pago_ref ? ` · Pago ${res.pago_ref}` : ''}.`
+          : `Reserva #${res.id} ahora está ${etiquetaEstadoReserva(res.estado)}.`
+      );
       refrescar();
     },
   });
@@ -159,7 +167,7 @@ export function AdminReservasPage() {
     }: {
       id: number;
       payload: {
-        vehiculoId?: number | null;
+        vehiculoId?: number;
         fechaInicio?: string;
         fechaFin?: string | null;
         items?: ItemEspacio[];
@@ -238,10 +246,10 @@ export function AdminReservasPage() {
                 className="w-40"
               >
                 <option value="">Todos los estados</option>
-                <option value="activa">Activa</option>
-                <option value="en_curso">En curso</option>
-                <option value="completada">Completada</option>
-                <option value="cancelada">Cancelada</option>
+                <option value="activa">Reservado</option>
+                <option value="en_curso">Ocupado</option>
+                <option value="completada">Finalizado</option>
+                <option value="cancelada">Cancelado</option>
               </Select>
               <Input
                 type="date"
@@ -301,7 +309,7 @@ export function AdminReservasPage() {
                         </td>
                         <td className="py-3 pr-3 font-medium">{celdas}</td>
                         <td className="py-3 pr-3">
-                          <Badge variant={BADGE_RESERVA[r.estado]}>{r.estado}</Badge>
+                          <Badge variant={BADGE_RESERVA[r.estado]}>{etiquetaEstadoReserva(r.estado)}</Badge>
                         </td>
                         <td className="py-3 pr-3">
                           <p className="font-semibold">{formatearCop(r.total)}</p>
@@ -324,7 +332,7 @@ export function AdminReservasPage() {
                                 size="sm"
                                 variant="ghost"
                                 onClick={() => abrirEdicion(r)}
-                                title="Editar vehículo o fechas (solo reservas activas)"
+                                title="Editar vehículo o fechas (solo en Reservado)"
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
                               </Button>
@@ -332,34 +340,50 @@ export function AdminReservasPage() {
 
                             {!finalizada && (
                               <>
+                                {/* Reservado: registrar llegada o cancelar */}
                                 {r.estado === 'activa' && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      cargando={
+                                        estadoMutation.isPending && estadoMutation.variables?.id === r.id
+                                      }
+                                      onClick={() =>
+                                        estadoMutation.mutate({ id: r.id, nuevoEstado: 'en_curso' })
+                                      }
+                                      title="El cliente llegó: la reserva pasa a Ocupado"
+                                    >
+                                      <LogIn className="h-3.5 w-3.5" />
+                                      Registrar llegada
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="destructive"
+                                      onClick={() => cancelarMutation.mutate(r.id)}
+                                      title="Cancelar la reserva (solo mientras está Reservado)"
+                                    >
+                                      <XCircle className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </>
+                                )}
+                                {/* Ocupado: solo registrar la salida (calcula el tiempo y el cobro) */}
+                                {r.estado === 'en_curso' && (
                                   <Button
                                     size="sm"
-                                    variant="secondary"
-                                    onClick={() =>
-                                      estadoMutation.mutate({ id: r.id, nuevoEstado: 'en_curso' })
+                                    variant="success"
+                                    cargando={
+                                      estadoMutation.isPending && estadoMutation.variables?.id === r.id
                                     }
+                                    onClick={() =>
+                                      estadoMutation.mutate({ id: r.id, nuevoEstado: 'completada' })
+                                    }
+                                    title="El cliente se retiró: se calcula el tiempo y el valor a pagar"
                                   >
-                                    En curso
+                                    <LogOut className="h-3.5 w-3.5" />
+                                    Registrar salida y cobrar
                                   </Button>
                                 )}
-                                <Button
-                                  size="sm"
-                                  variant="success"
-                                  onClick={() =>
-                                    estadoMutation.mutate({ id: r.id, nuevoEstado: 'completada' })
-                                  }
-                                >
-                                  Completar
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="destructive"
-                                  onClick={() => cancelarMutation.mutate(r.id)}
-                                  title="Cancelar"
-                                >
-                                  <XCircle className="h-3.5 w-3.5" />
-                                </Button>
                               </>
                             )}
 
@@ -421,10 +445,12 @@ export function AdminReservasPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!nuevoEspacioId) return;
+            if (!nuevoEspacioId || !nuevoIngreso) return;
             crearMutation.mutate({
-              ...(nuevoVehiculoId ? { vehiculoId: Number(nuevoVehiculoId) } : {}),
-              items: [{ espacioId: Number(nuevoEspacioId), horas: nuevasHoras }],
+              vehiculoId: Number(nuevoVehiculoId),
+              fechaInicio: inputLocalAIso(nuevoIngreso),
+              ...(nuevaSalida ? { fechaFin: inputLocalAIso(nuevaSalida) } : {}),
+              items: [{ espacioId: Number(nuevoEspacioId) }],
             });
           }}
           className="space-y-4"
@@ -445,22 +471,40 @@ export function AdminReservasPage() {
               ))}
             </Select>
           </div>
-          <div>
-            <Label>Horas</Label>
-            <Input
-              type="number"
-              min={1}
-              value={nuevasHoras}
-              onChange={(e) => setNuevasHoras(Math.max(1, Number(e.target.value) || 1))}
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="adm-nueva-ingreso">Fecha y hora de ingreso</Label>
+              <Input
+                id="adm-nueva-ingreso"
+                type="datetime-local"
+                required
+                min={ahoraInputLocal()}
+                max={maximoIngresoInputLocal()}
+                value={nuevoIngreso}
+                onChange={(e) => setNuevoIngreso(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="adm-nueva-salida">
+                Fecha y hora de salida <span className="font-normal text-slate-400">(opcional)</span>
+              </Label>
+              <Input
+                id="adm-nueva-salida"
+                type="datetime-local"
+                min={nuevoIngreso || ahoraInputLocal()}
+                value={nuevaSalida}
+                onChange={(e) => setNuevaSalida(e.target.value)}
+              />
+            </div>
           </div>
           <div>
-            <Label>Vehículo (opcional)</Label>
+            <Label>Vehículo (del mismo tipo que el espacio)</Label>
             <Select
+              required
               value={nuevoVehiculoId}
               onChange={(e) => setNuevoVehiculoId(e.target.value)}
             >
-              <option value="">Sin vehículo</option>
+              <option value="">Selecciona el vehículo…</option>
               {(vehiculosQuery.data?.datos ?? []).map((v) => (
                 <option key={v.id} value={v.id}>
                   {textoLegible(v.placa)} ({v.tipo})
@@ -472,7 +516,7 @@ export function AdminReservasPage() {
             <Button type="button" variant="outline" onClick={() => setModalCrear(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={!nuevoEspacioId} cargando={crearMutation.isPending}>
+            <Button type="submit" disabled={!nuevoEspacioId || !nuevoVehiculoId || !nuevoIngreso} cargando={crearMutation.isPending}>
               Crear reserva
             </Button>
           </div>
@@ -513,7 +557,7 @@ export function AdminReservasPage() {
               <div>
                 <p className="text-slate-500">Estado</p>
                 <Badge variant={BADGE_RESERVA[detalleQuery.data.estado]} className="mt-1">
-                  {detalleQuery.data.estado}
+                  {etiquetaEstadoReserva(detalleQuery.data.estado)}
                 </Badge>
               </div>
               <div>
@@ -527,6 +571,11 @@ export function AdminReservasPage() {
               <div>
                 <p className="text-slate-500">Inicio</p>
                 <p className="font-medium">{formatearFechaHora(detalleQuery.data.fecha_inicio)}</p>
+                {detalleQuery.data.estado === 'activa' && detalleQuery.data.limite_ingreso && (
+                  <p className="text-xs font-medium text-amber-700">
+                    Llegar antes de: {formatearFechaHora(detalleQuery.data.limite_ingreso)}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-slate-500">Fin</p>
@@ -615,7 +664,7 @@ export function AdminReservasPage() {
         abierto={reservaEditar !== null}
         onCerrar={() => setReservaEditar(null)}
         titulo={reservaEditar ? `Editar Reserva #${reservaEditar.id}` : 'Editar Reserva'}
-        descripcion="Solo reservas activas: vehículo, fechas y espacios. El servidor valida propiedad del vehículo, coherencia de fechas y disponibilidad."
+        descripcion="Solo reservas en Reservado: vehículo, fechas y espacios. El servidor valida propiedad del vehículo, coherencia de fechas y disponibilidad."
       >
         <form
           onSubmit={(e) => {
@@ -624,9 +673,14 @@ export function AdminReservasPage() {
             editarMutation.mutate({
               id: reservaEditar.id,
               payload: {
-                vehiculoId: editVehiculoId ? Number(editVehiculoId) : null,
+                ...(editVehiculoId ? { vehiculoId: Number(editVehiculoId) } : {}),
                 ...(editFechaInicio ? { fechaInicio: inputLocalAIso(editFechaInicio) } : {}),
-                fechaFin: editFechaFin ? inputLocalAIso(editFechaFin) : null,
+                // Salida opcional: si se borra y la reserva tenía una, se envía null para quitarla
+                ...(editFechaFin
+                  ? { fechaFin: inputLocalAIso(editFechaFin) }
+                  : reservaEditar.fecha_fin
+                    ? { fechaFin: null }
+                    : {}),
                 ...(cambiarEspacios ? { items: editItems } : {}),
               },
             });
@@ -644,10 +698,11 @@ export function AdminReservasPage() {
             <Label htmlFor="adm-res-vehiculo">Vehículo del titular</Label>
             <Select
               id="adm-res-vehiculo"
+              required
               value={editVehiculoId}
               onChange={(e) => setEditVehiculoId(e.target.value)}
             >
-              <option value="">Sin vehículo</option>
+              <option value="">Selecciona el vehículo…</option>
               {(vehiculosDuenoQuery.data?.datos ?? []).map((v) => (
                 <option key={v.id} value={v.id}>
                   {textoLegible(v.placa)} ({v.tipo})
@@ -656,16 +711,20 @@ export function AdminReservasPage() {
             </Select>
           </div>
           <div>
-            <Label htmlFor="adm-res-inicio">Fecha de inicio</Label>
+            <Label htmlFor="adm-res-inicio">Fecha y hora de ingreso</Label>
             <Input
               id="adm-res-inicio"
               type="datetime-local"
+              required
+              max={maximoIngresoInputLocal()}
               value={editFechaInicio}
               onChange={(e) => setEditFechaInicio(e.target.value)}
             />
           </div>
           <div>
-            <Label htmlFor="adm-res-fin">Fecha de fin</Label>
+            <Label htmlFor="adm-res-fin">
+              Fecha y hora de salida <span className="font-normal text-slate-400">(opcional)</span>
+            </Label>
             <Input
               id="adm-res-fin"
               type="datetime-local"

@@ -149,7 +149,6 @@ export const swaggerSpec = {
         required: ['espacioId'],
         properties: {
           espacioId: { type: 'integer', minimum: 1, example: 1 },
-          horas: { type: 'integer', minimum: 1, default: 1, example: 2 },
         },
       },
       Reserva: {
@@ -169,6 +168,13 @@ export const swaggerSpec = {
           foto_placa_url: { type: 'string', nullable: true, example: '/imagenes/placas/uuid.jpg' },
           pago_ref: { type: 'string', nullable: true, example: 'tx-parq-1733500000000' },
           total: { type: 'integer', example: 8000 },
+          limite_ingreso: {
+            type: 'string',
+            format: 'date-time',
+            nullable: true,
+            description: 'Solo en reservas activa: hora máxima de llegada (fecha_inicio + tolerancia). Después se cancela sola',
+          },
+          tolerancia_ingreso_min: { type: 'integer', example: 20 },
         },
       },
       ReporteRecaudoDia: {
@@ -375,7 +381,7 @@ export const swaggerSpec = {
       },
       put: {
         tags: ['Usuarios'],
-        summary: 'Actualizar usuario (propio sin cambiar rol, o administrador)',
+        summary: 'Actualizar mi cuenta (solo el propio usuario: nombre, correo y contraseña; el rol no se puede cambiar)',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         requestBody: {
@@ -398,7 +404,7 @@ export const swaggerSpec = {
           200: { description: 'Usuario actualizado', content: { 'application/json': { schema: { $ref: '#/components/schemas/Usuario' } } } },
           400: { description: 'Datos inválidos' },
           401: { description: 'No autenticado' },
-          403: { description: 'Sin permiso para editar otro usuario o cambiar de rol' },
+          403: { description: 'Intento de modificar otra cuenta (incluido el administrador) o de cambiar el rol' },
           404: { description: 'Usuario no encontrado' },
           409: { description: 'Correo ya registrado por otro usuario' },
         },
@@ -815,7 +821,10 @@ export const swaggerSpec = {
         summary: 'Crear reserva atómica ($transaction + bloqueo de espacios + correo + Socket.IO)',
         description:
           'Verifica usuario, vehículo y disponibilidad, bloquea cada espacio atómicamente (`updateMany` con `estado: libre`), ' +
-          'congela `precio_aplicado` en `reserva_espacio` y emite notificaciones asíncronas tras el COMMIT.',
+          'congela `precio_aplicado` en `reserva_espacio` y emite notificaciones asíncronas tras el COMMIT. ' +
+          'La hora de ingreso (`fechaInicio`) es obligatoria; la de salida (`fechaFin`) es opcional: si se envía, el precio se congela con esa ventana; ' +
+          'si no, se reserva 1 hora y en la salida se cobra el tiempo real. ' +
+          'Si el vehículo no ingresa dentro de la tolerancia (20 min por defecto, `TOLERANCIA_INGRESO_MIN`), la reserva se cancela automáticamente.',
         security: [{ bearerAuth: [] }],
         requestBody: {
           required: true,
@@ -823,11 +832,26 @@ export const swaggerSpec = {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['items'],
+                required: ['vehiculoId', 'fechaInicio', 'items'],
                 properties: {
-                  vehiculoId: { type: 'integer', minimum: 1, example: 1 },
-                  fechaInicio: { type: 'string', format: 'date-time' },
-                  fechaFin: { type: 'string', format: 'date-time' },
+                  vehiculoId: {
+                    type: 'integer',
+                    minimum: 1,
+                    example: 1,
+                    description: 'Vehículo de la reserva: todos los espacios deben ser de su mismo tipo (carro, moto o bicicleta)',
+                  },
+                  fechaInicio: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2026-12-10T15:00:00-05:00',
+                    description: 'Hora de ingreso (no puede estar en el pasado)',
+                  },
+                  fechaFin: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2026-12-10T17:00:00-05:00',
+                    description: 'Opcional. Hora estimada de salida (posterior al ingreso)',
+                  },
                   items: {
                     type: 'array',
                     minItems: 1,
@@ -840,7 +864,7 @@ export const swaggerSpec = {
         },
         responses: {
           201: { description: 'Reserva creada exitosamente', content: { 'application/json': { schema: { $ref: '#/components/schemas/Reserva' } } } },
-          400: { description: 'Datos inválidos' },
+          400: { description: 'Datos inválidos, falta el vehículo o un espacio no es del tipo del vehículo' },
           401: { description: 'No autenticado' },
           404: { description: 'Espacio o vehículo no existe (o vehículo ajeno)' },
           409: { description: 'Alguno de los espacios no está libre (ROLLBACK completo)' },
@@ -891,9 +915,19 @@ export const swaggerSpec = {
               schema: {
                 type: 'object',
                 properties: {
-                  vehiculoId: { type: 'integer', nullable: true, example: 1 },
+                  vehiculoId: {
+                    type: 'integer',
+                    minimum: 1,
+                    example: 1,
+                    description: 'Nuevo vehículo; los espacios de la reserva deben ser de su mismo tipo',
+                  },
                   fechaInicio: { type: 'string', format: 'date-time' },
-                  fechaFin: { type: 'string', format: 'date-time', nullable: true },
+                  fechaFin: {
+                    type: 'string',
+                    format: 'date-time',
+                    nullable: true,
+                    description: 'Hora estimada de salida; null la quita',
+                  },
                   items: {
                     type: 'array',
                     minItems: 1,
@@ -903,7 +937,6 @@ export const swaggerSpec = {
                       required: ['espacioId'],
                       properties: {
                         espacioId: { type: 'integer', minimum: 1, example: 2 },
-                        horas: { type: 'integer', minimum: 1, example: 2 },
                       },
                     },
                   },
@@ -1020,15 +1053,18 @@ export const swaggerSpec = {
       post: {
         tags: ['Reservas'],
         summary: 'Registrar salida con cobro en talanquera, liberar espacio y enviar recibo (administrador u operador)',
+        description:
+          'Cobra el tiempo real entre el ingreso registrado y la salida (redondeado a la hora siguiente, mínimo 1 hora). ' +
+          'Notifica a portería (`vehiculo:saliendo`) y al cliente.',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         responses: {
           200: { description: 'Salida procesada, `pago_ref` registrado y espacio liberado' },
           401: { description: 'No autenticado' },
           402: { description: 'Pago rechazado por superar el tope automático de talanquera' },
-          403: { description: 'Requiere rol administrador' },
+          403: { description: 'Requiere rol administrador u operador' },
           404: { description: 'Reserva no encontrada' },
-          409: { description: 'La reserva ya estaba completada o cancelada' },
+          409: { description: 'La reserva ya estaba completada o cancelada, o aún no se registró el ingreso (no está en curso)' },
           503: { description: 'Microservicio de pagos no disponible' },
         },
       },

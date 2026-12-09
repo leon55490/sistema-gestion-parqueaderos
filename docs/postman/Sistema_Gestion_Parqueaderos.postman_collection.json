@@ -4,6 +4,21 @@
     "description": "Colección oficial actualizada del Sistema de Gestión y Reserva de Parqueaderos. Cubre Autenticación, Usuarios, Vehículos, Espacios, Tarifas, Reservas transaccionales, Servicios externos (Ethereal, Multer, Tasas USD), Microservicios/Gateway, Caché Redis y Swagger OpenAPI.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Ventana obligatoria de las reservas: ingreso dentro de 10 minutos y salida 2 horas después.",
+          "// Se recalcula en cada petición para que la hora de ingreso nunca quede en el pasado.",
+          "const ingreso = new Date(Date.now() + 10 * 60 * 1000);",
+          "pm.collectionVariables.set('fechaIngreso', ingreso.toISOString());",
+          "pm.collectionVariables.set('fechaSalida', new Date(ingreso.getTime() + 2 * 60 * 60 * 1000).toISOString());"
+        ]
+      }
+    }
+  ],
   "variable": [
     {
       "key": "base_url",
@@ -539,7 +554,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"vehiculoId\": 1,\n  \"items\": [\n    { \"espacioId\": 1, \"horas\": 2 }\n  ]\n}"
+              "raw": "{\n  \"vehiculoId\": 1,\n  \"fechaInicio\": \"{{fechaIngreso}}\",\n  \"fechaFin\": \"{{fechaSalida}}\",\n  \"items\": [\n    { \"espacioId\": 1 }\n  ]\n}"
             },
             "url": "{{base_url}}/api/reservas"
           }
@@ -639,7 +654,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"items\": [{ \"espacioId\": 999, \"horas\": 1 }]\n}"
+              "raw": "{\n  \"vehiculoId\": 1,\n  \"fechaInicio\": \"{{fechaIngreso}}\",\n  \"fechaFin\": \"{{fechaSalida}}\",\n  \"items\": [{ \"espacioId\": 999 }]\n}"
             },
             "url": "{{base_url}}/api/reservas"
           }
@@ -654,7 +669,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"vehiculoId\": 1,\n  \"items\": [\n    { \"espacioId\": 4, \"horas\": 2 },\n    { \"espacioId\": 2, \"horas\": 2 }\n  ]\n}"
+              "raw": "{\n  \"vehiculoId\": 1,\n  \"fechaInicio\": \"{{fechaIngreso}}\",\n  \"fechaFin\": \"{{fechaSalida}}\",\n  \"items\": [\n    { \"espacioId\": 1 },\n    { \"espacioId\": 2 }\n  ]\n}"
             },
             "url": "{{base_url}}/api/reservas"
           }
@@ -689,7 +704,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"vehiculoId\": 1,\n  \"items\": [\n    { \"espacioId\": 1, \"horas\": 2 }\n  ]\n}"
+              "raw": "{\n  \"vehiculoId\": 1,\n  \"fechaInicio\": \"{{fechaIngreso}}\",\n  \"fechaFin\": \"{{fechaSalida}}\",\n  \"items\": [\n    { \"espacioId\": 1 }\n  ]\n}"
             },
             "url": "{{base_url}}/api/reservas"
           }

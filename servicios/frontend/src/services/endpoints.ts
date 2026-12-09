@@ -278,10 +278,10 @@ export async function obtenerReciboUsdReservaApi(id: number): Promise<ReciboUsdR
 }
 
 export async function crearReservaApi(payload: {
-  vehiculoId?: number;
-  fechaInicio?: string;
-  fechaFin?: string;
-  items: Array<{ espacioId: number; horas?: number }>;
+  vehiculoId: number;
+  fechaInicio: string; // hora de ingreso (obligatoria)
+  fechaFin?: string; // hora de salida (opcional): si se envía, el precio se calcula con esa ventana; si no, 1 h y al salir el tiempo real
+  items: Array<{ espacioId: number }>;
 }): Promise<Reserva> {
   const { data } = await api.post<Reserva>('/api/reservas', payload);
   return data;
@@ -290,11 +290,11 @@ export async function crearReservaApi(payload: {
 export async function actualizarReservaApi(
   id: number,
   payload: {
-    vehiculoId?: number | null;
+    vehiculoId?: number;
     fechaInicio?: string;
-    fechaFin?: string | null;
+    fechaFin?: string | null; // null quita la hora de salida
     // Opcional: reemplaza los espacios (el backend libera los anteriores y reserva los nuevos en una transacción)
-    items?: Array<{ espacioId: number; horas?: number }>;
+    items?: Array<{ espacioId: number }>;
   }
 ): Promise<Reserva> {
   const { data } = await api.put<Reserva>(`/api/reservas/${id}`, payload);
@@ -322,6 +322,7 @@ export async function subirFotoPlacaIngresoApi(id: number, archivo: File): Promi
   return data;
 }
 
+// Salida (operador o administrador): cobra el tiempo real entre el ingreso y la salida
 export async function registrarSalidaReservaApi(id: number): Promise<Reserva> {
   const { data } = await api.post<Reserva>(`/api/reservas/${id}/salida`);
   return data;

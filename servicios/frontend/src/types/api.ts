@@ -146,6 +146,9 @@ export interface Reserva {
   foto_placa_url: string | null;
   pago_ref: string | null;
   total: number;
+  // Solo en reservas activa: hora máxima de llegada (fecha_inicio + tolerancia); después el backend la cancela
+  limite_ingreso?: string | null;
+  tolerancia_ingreso_min?: number;
   usuarios?: Usuario;
   vehiculos?: Vehiculo | null;
   reserva_espacio?: ReservaEspacioDetalle[];
@@ -219,6 +222,8 @@ export interface SocketReservaEstadoPayload {
   placa: string | null;
   foto_placa_url?: string | null;
   espacios: Espacio[];
+  // Presente cuando el backend explica el cambio (p. ej. cancelación por no llegar a tiempo)
+  motivo?: string;
 }
 
 export interface SocketVehiculoSaliendoPayload {
@@ -229,6 +234,8 @@ export interface SocketVehiculoSaliendoPayload {
   costoTotal: number;
   pagoRef: string | null;
   fechaSalida: string | null;
+  fechaEntrada?: string | null; // llegada marcada
+  horas?: number | null; // horas cobradas (llegada → salida, redondeo hacia arriba)
 }
 
 export interface SocketReservaNuevaPayload {
@@ -284,4 +291,9 @@ export interface EventoTiempoRealItem {
     | 'responder-cliente';
   descripcion: string;
   datos?: unknown;
+}
+
+// Notificación para la persona (subconjunto de eventos relevantes: mensajes, reservas, salidas, celdas liberadas)
+export interface NotificacionItem extends EventoTiempoRealItem {
+  leida: boolean;
 }

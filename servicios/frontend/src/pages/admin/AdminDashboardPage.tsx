@@ -38,7 +38,7 @@ import {
   CardTitle,
   Skeleton,
 } from '@/components/ui/primitives';
-import { formatearCop, formatearFechaHora, textoLegible } from '@/lib/utils';
+import { etiquetaEstadoReserva, formatearCop, formatearFechaHora, textoLegible } from '@/lib/utils';
 
 const COLORES_OCUPACION: Record<string, string> = {
   libre: '#10b981',
@@ -93,7 +93,7 @@ export function AdminDashboardPage() {
 
   const datosReservasHoy = rep
     ? Object.entries(rep.reservasHoyPorEstado).map(([estado, cantidad]) => ({
-        estado: estado.replace('_', ' '),
+        estado: etiquetaEstadoReserva(estado),
         clave: estado,
         cantidad,
         color: COLORES_RESERVAS[estado] ?? '#2563eb',
@@ -219,7 +219,7 @@ export function AdminDashboardPage() {
                   {reservasRecientesQuery.data?.paginacion.total ?? 0}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Activas hoy: {rep?.reservasHoyPorEstado.activa ?? 0} · En curso:{' '}
+                  Reservado hoy: {rep?.reservasHoyPorEstado.activa ?? 0} · Ocupado:{' '}
                   {rep?.reservasHoyPorEstado.en_curso ?? 0}
                 </p>
               </>
@@ -350,7 +350,7 @@ export function AdminDashboardPage() {
                         {textoLegible(r.vehiculos?.placa) || '—'}
                       </td>
                       <td className="py-2.5 pr-4">
-                        <Badge variant="secondary">{r.estado}</Badge>
+                        <Badge variant="secondary">{etiquetaEstadoReserva(r.estado)}</Badge>
                       </td>
                       <td className="py-2.5 pr-4 font-medium">{formatearCop(r.total)}</td>
                       <td className="py-2.5 text-xs text-slate-500">

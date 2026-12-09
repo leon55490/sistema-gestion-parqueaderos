@@ -8,6 +8,23 @@ import { estaRevocado, huellaToken } from './revocacion.js';
 let io = null; // instancia única; los services la usan solo mediante las funciones exportadas abajo
 
 const MAX_MENSAJE = 200;
+// Anti-spam de la cabina: cada usuario puede enviar como máximo LIMITE_MENSAJES avisos cada VENTANA_MENSAJES_MS
+const LIMITE_MENSAJES = 5;
+const VENTANA_MENSAJES_MS = 30 * 1000;
+const enviosPorUsuario = new Map(); // id de usuario -> marcas de tiempo de sus últimos avisos
+
+// Devuelve true si el usuario aún puede enviar (y registra el envío); se cuenta por usuario, no por pestaña
+function puedeEnviar(usuarioId) {
+  const ahora = Date.now();
+  const recientes = (enviosPorUsuario.get(usuarioId) ?? []).filter((t) => ahora - t < VENTANA_MENSAJES_MS);
+  if (recientes.length >= LIMITE_MENSAJES) {
+    enviosPorUsuario.set(usuarioId, recientes);
+    return false;
+  }
+  recientes.push(ahora);
+  enviosPorUsuario.set(usuarioId, recientes);
+  return true;
+}
 
 function escaparHtml(texto) {
   return texto
@@ -92,6 +109,12 @@ export function iniciarTiempoReal(servidorHttp) {
     socket.on('ping-operador', (texto, ack) => {
       const limpio = limpiarTexto(texto);
       if (!limpio) return responder(ack, { ok: false, error: 'Mensaje vacío o inválido' });
+      if (!puedeEnviar(id)) {
+        return responder(ack, {
+          ok: false,
+          error: `Enviaste demasiados mensajes seguidos; espera unos segundos (máximo ${LIMITE_MENSAJES} cada ${VENTANA_MENSAJES_MS / 1000} s)`,
+        });
+      }
 
       io.to('operadores').emit('mensaje-cliente', {
         de: id,
@@ -104,7 +127,7 @@ export function iniciarTiempoReal(servidorHttp) {
 
     // Comunicación cabina -> cliente: solo el personal puede responder, y solo a la sala privada del destinatario.
     // Datos esperados: { para: <id del usuario>, mensaje: <texto> }
-    socket.on('responder-cliente', (datos, ack) => {
+    socket.on('responder-cliente', async (datos, ack) => {
       if (!esPersonal(rol)) {
         return responder(ack, { ok: false, error: 'Solo el personal del parqueadero puede responder' });
       }
@@ -116,6 +139,15 @@ export function iniciarTiempoReal(servidorHttp) {
 
       const limpio = limpiarTexto(datos?.mensaje);
       if (!limpio) return responder(ack, { ok: false, error: 'Mensaje vacío o inválido' });
+
+      // Los mensajes no se guardan: si el cliente no tiene la app abierta, se le avisa al operador en vez de perderlo en silencio
+      const conectados = await io.in(`usuario:${para}`).fetchSockets();
+      if (conectados.length === 0) {
+        return responder(ack, {
+          ok: false,
+          error: 'El cliente no está conectado en este momento; el mensaje no se entregó',
+        });
+      }
 
       const respuesta = {
         de: id,

@@ -41,9 +41,12 @@ const res = await fetch(`${API}/reservas`, {
   headers: headersCliente,
   body: JSON.stringify({
     vehiculoId: 1,
+    // Ventana obligatoria de ingreso/salida: ingreso en 10 minutos, salida 2 horas después
+    fechaInicio: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    fechaFin: new Date(Date.now() + 130 * 60 * 1000).toISOString(),
     items: [
-      { espacioId: 1, horas: 2 }, // este sí está libre
-      { espacioId: 2, horas: 2 }, // este está ocupado -> provocará fallo y ROLLBACK
+      { espacioId: 1 }, // este sí está libre
+      { espacioId: 2 }, // este está ocupado -> provocará fallo y ROLLBACK
     ],
   }),
 });

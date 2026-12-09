@@ -11,6 +11,39 @@ import { notificarOperadores, notificarUsuario } from '../tiemporeal.js';
 import { esPersonal } from '../middlewares/auth.js';
 import { borrar, claveRecaudoHoy } from '../cache.js';
 
+// Tolerancia de llegada: si el vehículo no ingresa dentro de estos minutos después de fecha_inicio,
+// la reserva se cancela automáticamente y el espacio vuelve a quedar libre (ver src/vencimientoReservas.js).
+export const TOLERANCIA_INGRESO_MIN = Number(process.env.TOLERANCIA_INGRESO_MIN) || 20;
+// Margen para la hora de ingreso: se acepta una hora de hasta 5 min en el pasado (tiempo llenando el formulario)
+const MARGEN_INICIO_PASADO_MS = 5 * 60 * 1000;
+const MS_HORA = 60 * 60 * 1000;
+// Anticipación máxima: como el espacio queda 'reservado' desde que se crea la reserva, solo se puede reservar
+// para las próximas 24 horas (así nadie bloquea una celda durante días).
+export const MAX_ANTICIPACION_HORAS = 24;
+
+// Valida la ventana de la reserva (ingreso → salida) y devuelve las horas a reservar (redondeo hacia arriba, mínimo 1).
+// La salida es opcional: sin ella se estima 1 hora. Lo que se cobra al final es el tiempo real (calcularCostoSalida).
+// La reserva NO vence por la hora de salida: termina solo cuando el personal registra la salida.
+// exigirInicioFuturo: al crear o al cambiar la hora de ingreso no se acepta una hora ya pasada
+// ni una a más de MAX_ANTICIPACION_HORAS desde ahora.
+function validarVentana(inicio, fin, { exigirInicioFuturo = true } = {}) {
+  if (Number.isNaN(inicio.getTime())) throw datosInvalidos('fechaInicio debe ser una fecha válida');
+  if (exigirInicioFuturo && inicio.getTime() < Date.now() - MARGEN_INICIO_PASADO_MS) {
+    throw datosInvalidos('La fecha y hora de ingreso no puede estar en el pasado');
+  }
+  if (exigirInicioFuturo && inicio.getTime() > Date.now() + MAX_ANTICIPACION_HORAS * MS_HORA) {
+    throw datosInvalidos(
+      `Solo se puede reservar con hasta ${MAX_ANTICIPACION_HORAS} horas de anticipación: elige una hora de ingreso más cercana`
+    );
+  }
+  if (!fin) return 1;
+  if (Number.isNaN(fin.getTime())) throw datosInvalidos('fechaFin debe ser una fecha válida');
+  if (fin <= inicio) {
+    throw datosInvalidos('La fecha y hora de salida debe ser posterior a la de ingreso');
+  }
+  return Math.max(1, Math.ceil((fin.getTime() - inicio.getTime()) / MS_HORA));
+}
+
 function invalidarCacheDia() {
   borrar(claveRecaudoHoy()).catch((err) => {
     console.error('No se pudo invalidar la caché de recaudo:', err.message);
@@ -53,6 +86,11 @@ function formatearReserva(reserva) {
   );
   const ultimoAcceso = reserva.entrada_salida?.[0] ?? null;
   const total = ultimoAcceso?.costo_total != null ? Number(ultimoAcceso.costo_total) : totalReservado;
+  // Hora máxima de llegada: fecha_inicio + tolerancia (solo tiene sentido mientras la reserva está activa)
+  const limiteIngreso =
+    reserva.estado === 'activa' && reserva.fecha_inicio
+      ? new Date(new Date(reserva.fecha_inicio).getTime() + TOLERANCIA_INGRESO_MIN * 60 * 1000)
+      : null;
 
   return {
     ...reserva,
@@ -60,6 +98,8 @@ function formatearReserva(reserva) {
     usuario_id: reserva.usuario_id ? Number(reserva.usuario_id) : null,
     vehiculo_id: reserva.vehiculo_id ? Number(reserva.vehiculo_id) : null,
     total,
+    limite_ingreso: limiteIngreso,
+    tolerancia_ingreso_min: TOLERANCIA_INGRESO_MIN,
   };
 }
 
@@ -106,17 +146,34 @@ export async function listarReservas({ usuarioId, estado, pagina = 1, porPagina 
   };
 }
 
+// Regla de dominio: un vehículo solo puede reservar espacios de su mismo tipo (un carro no ocupa una celda de moto).
+function validarTipoEspacio(espacio, tipoVehiculo) {
+  if (espacio.tipo !== tipoVehiculo) {
+    throw datosInvalidos(
+      `El espacio "${espacio.numero}" es para ${espacio.tipo} y el vehículo de la reserva es ${tipoVehiculo}`
+    );
+  }
+}
+
 // Reserva atómicamente cada espacio (libre -> reservado) y congela su precio con la tarifa vigente.
 // Se usa al crear y al editar los espacios de una reserva, dentro de la misma transacción del llamador:
 // si un espacio no está libre, se lanza 409 y PostgreSQL deshace todo.
-// items llega como [{ espacioId: 1, horas: 2 }, ...]
-async function reservarItems(tx, items) {
+// items llega como [{ espacioId: 1 }, ...]
+// tipoVehiculo: tipo del vehículo de la reserva; cada espacio debe ser de ese mismo tipo.
+// horas: duración de la ventana ingreso → salida (la calcula validarVentana; 1 si no hay salida); ya no se toma de cada item.
+async function reservarItems(tx, items, tipoVehiculo, horas) {
+  const idsPedidos = items.map((i) => Number(i.espacioId));
+  if (new Set(idsPedidos).size !== idsPedidos.length) {
+    throw datosInvalidos('Un mismo espacio no puede aparecer dos veces en la reserva');
+  }
+
   const itemsParaCrear = [];
 
   for (const item of items) {
-    const horas = Number(item.horas) || 1;
     const espacio = await tx.espacios.findUnique({ where: { id: BigInt(item.espacioId) } });
     if (!espacio) throw noEncontrado(`Espacio ${item.espacioId} no existe`);
+
+    validarTipoEspacio(espacio, tipoVehiculo);
 
     const { count } = await tx.espacios.updateMany({
       where: { id: espacio.id, estado: 'libre' },
@@ -145,34 +202,62 @@ async function reservarItems(tx, items) {
   return itemsParaCrear;
 }
 
-// items llega como [{ espacioId: 1, horas: 2 }, ...]
+// Un vehículo no puede estar en dos reservas abiertas (Reservado u Ocupado) a la vez: físicamente ocupa una sola celda.
+// SELECT ... FOR UPDATE bloquea la fila del vehículo hasta el commit, así dos reservas simultáneas con la
+// misma placa se atienden en orden y la segunda ya ve la primera.
+async function validarVehiculoSinReservaAbierta(tx, vehiculo, excluirReservaId = null) {
+  await tx.$queryRaw`SELECT id FROM vehiculos WHERE id = ${vehiculo.id} FOR UPDATE`;
+  const abierta = await tx.reservas.findFirst({
+    where: {
+      vehiculo_id: vehiculo.id,
+      estado: { in: ['activa', 'en_curso'] },
+      ...(excluirReservaId ? { NOT: { id: BigInt(excluirReservaId) } } : {}),
+    },
+    select: { id: true, estado: true },
+  });
+  if (abierta) {
+    throw conflicto(
+      `El vehículo ${vehiculo.placa} ya tiene la reserva #${abierta.id} en estado ${NOMBRE_ESTADO[abierta.estado]}; termínala o cancélala antes de crear otra`
+    );
+  }
+}
+
+// items llega como [{ espacioId: 1 }, ...]
+// fechaInicio (hora de ingreso) es obligatoria: si no llega dentro de la tolerancia la reserva se cancela sola.
+// fechaFin (hora de salida) es opcional y solo sirve para estimar el valor (sin ella se estima 1 hora).
+// La reserva sigue vigente hasta que el operador o el administrador registren la salida; ahí se cobra el tiempo real.
 export async function crearReserva({ usuarioId, vehiculoId, fechaInicio, fechaFin, items }) {
+  const inicio = new Date(fechaInicio);
+  const fin = fechaFin ? new Date(fechaFin) : null;
+  const horas = validarVentana(inicio, fin);
+
   const reserva = await prisma.$transaction(
     async (tx) => {
       const usuario = await tx.usuarios.findUnique({ where: { id: BigInt(usuarioId) } });
       if (!usuario) throw noEncontrado(`Usuario ${usuarioId} no existe`);
 
-      if (vehiculoId) {
-        const vehiculo = await tx.vehiculos.findUnique({ where: { id: BigInt(vehiculoId) } });
-        if (!vehiculo) throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
-        if (
-          usuario.rol !== 'administrador' &&
-          vehiculo.usuario_id &&
-          Number(vehiculo.usuario_id) !== Number(usuarioId)
-        ) {
-          throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
-        }
+      const vehiculo = await tx.vehiculos.findUnique({ where: { id: BigInt(vehiculoId) } });
+      if (!vehiculo) throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
+      if (
+        usuario.rol !== 'administrador' &&
+        vehiculo.usuario_id &&
+        Number(vehiculo.usuario_id) !== Number(usuarioId)
+      ) {
+        throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
       }
 
-      const itemsParaCrear = await reservarItems(tx, items);
+      await validarVehiculoSinReservaAbierta(tx, vehiculo);
 
-      const inicio = fechaInicio ? new Date(fechaInicio) : new Date();
-      const fin = fechaFin ? new Date(fechaFin) : new Date(inicio.getTime() + 60 * 60 * 1000);
+      const itemsParaCrear = await reservarItems(tx, items, vehiculo.tipo, horas);
+
+      // Si el administrador reserva con el vehículo de un cliente, la reserva es del dueño del vehículo:
+      // así el cliente la ve en "Mis reservas", la puede cancelar y recibe los avisos y el recibo.
+      const duenoId = vehiculo.usuario_id ?? BigInt(usuarioId);
 
       const nuevaReserva = await tx.reservas.create({
         data: {
-          usuario_id: BigInt(usuarioId),
-          vehiculo_id: vehiculoId ? BigInt(vehiculoId) : null,
+          usuario_id: duenoId,
+          vehiculo_id: BigInt(vehiculoId),
           fecha_inicio: inicio,
           fecha_fin: fin,
           estado: 'activa',
@@ -222,13 +307,28 @@ export async function crearReserva({ usuarioId, vehiculoId, fechaInicio, fechaFi
 }
 
 const ESTADOS_FINALES = ['completada', 'cancelada'];
+// Nombre que ven los usuarios para cada estado (en la BD siguen siendo activa, en_curso, completada y cancelada)
+const NOMBRE_ESTADO = { activa: 'Reservado', en_curso: 'Ocupado', completada: 'Finalizado', cancelada: 'Cancelado' };
+// Flujo de la reserva: de qué estado debe venir cada cambio.
+// activa (Reservado) → en_curso (Ocupado) → completada (Finalizado); activa → cancelada (Cancelado).
+const ESTADO_ORIGEN = { en_curso: 'activa', cancelada: 'activa', completada: 'en_curso' };
+
+// Mensaje 409 cuando la reserva no está en el estado de origen que exige el cambio pedido
+function errorTransicion(estadoActual, estadoPedido) {
+  if (ESTADOS_FINALES.includes(estadoActual)) {
+    return conflicto(`La reserva ya está en estado ${NOMBRE_ESTADO[estadoActual]} y no puede cambiar de estado`);
+  }
+  if (estadoPedido === 'cancelada') {
+    return conflicto('Solo se puede cancelar una reserva en estado Reservado: el vehículo ya ingresó');
+  }
+  if (estadoPedido === 'en_curso') return conflicto('La llegada de esta reserva ya fue registrada');
+  return conflicto('Primero registra la llegada del vehículo: solo se puede registrar la salida de una reserva en estado Ocupado');
+}
 
 function calcularCostoSalida(reserva, ahora) {
+  // Se cobra el tiempo real: desde el ingreso registrado por portería (entrada_salida.fecha_entrada) hasta la salida,
+  // redondeando a la hora siguiente (mínimo 1 hora). El valor estimado al reservar no es un mínimo.
   const accesoAbierto = reserva.entrada_salida?.find((es) => !es.fecha_salida);
-  const baseReservada = (reserva.reserva_espacio || []).reduce(
-    (acc, item) => acc + Number(item.precio_aplicado || 0),
-    0
-  );
   const fechaIngreso = accesoAbierto?.fecha_entrada
     ? new Date(accesoAbierto.fecha_entrada)
     : new Date(reserva.fecha_inicio);
@@ -243,7 +343,7 @@ function calcularCostoSalida(reserva, ahora) {
     return acc + tarifaHora * horasTranscurridas;
   }, 0);
 
-  return Math.max(1000, baseReservada, costoPorTiempoReal);
+  return Math.max(1000, costoPorTiempoReal);
 }
 
 // Semana 11: Decisión de negocio del parqueadero en la salida:
@@ -273,6 +373,13 @@ async function cobrarSalidaParqueadero(reservaId, monto) {
 
 export async function registrarFotoPlacaIngreso(id, fotoPlacaUrl) {
   const reservaActualizada = await prisma.$transaction(async (tx) => {
+    // UPDATE condicionado primero: bloquea la fila hasta el commit, así dos registros de llegada simultáneos
+    // (foto + botón, o dos operadores) no crean dos ingresos; el segundo ve el ingreso ya abierto y solo cambia la foto.
+    const { count } = await tx.reservas.updateMany({
+      where: { id: BigInt(id), estado: { in: ['activa', 'en_curso'] } },
+      data: { foto_placa_url: fotoPlacaUrl },
+    });
+
     const reserva = await tx.reservas.findUnique({
       where: { id: BigInt(id) },
       include: {
@@ -282,8 +389,8 @@ export async function registrarFotoPlacaIngreso(id, fotoPlacaUrl) {
     });
     if (!reserva) throw noEncontrado('Reserva no encontrada');
 
-    if (ESTADOS_FINALES.includes(reserva.estado)) {
-      throw conflicto(`No se puede registrar ingreso ni foto en una reserva ${reserva.estado}`);
+    if (count === 0) {
+      throw conflicto(`No se puede registrar ingreso ni foto en una reserva ${NOMBRE_ESTADO[reserva.estado] ?? reserva.estado}`);
     }
 
     const espacioIds = reserva.reserva_espacio
@@ -352,7 +459,10 @@ export async function registrarFotoPlacaIngreso(id, fotoPlacaUrl) {
   return reservaActualizada;
 }
 
-export async function cambiarEstado(id, estado, { usuario = null, soloActivaParaCliente = false } = {}) {
+// Cada cambio solo procede desde su estado de origen (ESTADO_ORIGEN), validado de forma atómica dentro
+// de la transacción: así la cancelación automática tampoco pisa un ingreso registrado en el mismo instante.
+// motivo: texto opcional que viaja en los eventos reserva:estado (p. ej. por qué se canceló).
+export async function cambiarEstado(id, estado, { usuario = null, motivo = null } = {}) {
   const ahora = new Date();
   let pago = null;
   let costoCalculadoPrevio = null;
@@ -368,9 +478,9 @@ export async function cambiarEstado(id, estado, { usuario = null, soloActivaPara
       },
     });
     if (!previa) throw noEncontrado('Reserva no encontrada');
-    if (ESTADOS_FINALES.includes(previa.estado)) {
-      throw conflicto(`Una reserva ${previa.estado} ya no puede cambiar de estado`);
-    }
+    // No hay salida sin ingreso: primero se registra el ingreso (en_curso) y después la salida.
+    // Es una verificación temprana para no cobrar en vano; la que manda es la de la transacción.
+    if (previa.estado !== 'en_curso') throw errorTransicion(previa.estado, estado);
 
     costoCalculadoPrevio = calcularCostoSalida(previa, ahora);
     pago = await cobrarSalidaParqueadero(id, costoCalculadoPrevio);
@@ -378,6 +488,14 @@ export async function cambiarEstado(id, estado, { usuario = null, soloActivaPara
 
   const reservaActualizada = await prisma
     .$transaction(async (tx) => {
+      // UPDATE condicionado al estado de origen: PostgreSQL bloquea la fila hasta el commit, así que si dos
+      // personas registran la llegada (o la salida) al mismo tiempo, solo una lo logra y la otra recibe 409
+      // (sin ingresos duplicados ni doble cobro: el pago de la que pierde se reembolsa en el catch de abajo).
+      const { count } = await tx.reservas.updateMany({
+        where: { id: BigInt(id), estado: ESTADO_ORIGEN[estado] },
+        data: { estado },
+      });
+
       const reserva = await tx.reservas.findUnique({
         where: { id: BigInt(id) },
         include: {
@@ -387,17 +505,12 @@ export async function cambiarEstado(id, estado, { usuario = null, soloActivaPara
       });
       if (!reserva) throw noEncontrado('Reserva no encontrada');
 
+      // Un cliente solo opera sus reservas (si no es suya responde 404, aunque el UPDATE haya aplicado: se deshace)
       if (usuario && !esPersonal(usuario.rol) && Number(reserva.usuario_id) !== Number(usuario.id)) {
         throw noEncontrado('Reserva no encontrada');
       }
 
-      if (soloActivaParaCliente && usuario && !esPersonal(usuario.rol) && reserva.estado !== 'activa') {
-        throw conflicto('Solo puedes cancelar una reserva que esté en estado activa');
-      }
-
-      if (ESTADOS_FINALES.includes(reserva.estado)) {
-        throw conflicto(`Una reserva ${reserva.estado} ya no puede cambiar de estado`);
-      }
+      if (count === 0) throw errorTransicion(reserva.estado, estado);
 
       const espacioIds = reserva.reserva_espacio
         .map((re) => re.espacio_id)
@@ -506,6 +619,7 @@ export async function cambiarEstado(id, estado, { usuario = null, soloActivaPara
     pago_ref: reservaActualizada.pago_ref ?? null,
     placa,
     espacios: espaciosActualizados,
+    ...(motivo ? { motivo } : {}),
   });
 
   notificarOperadores('reserva:estado', {
@@ -516,6 +630,7 @@ export async function cambiarEstado(id, estado, { usuario = null, soloActivaPara
     pago_ref: reservaActualizada.pago_ref ?? null,
     placa,
     espacios: espaciosActualizados,
+    ...(motivo ? { motivo } : {}),
   });
 
   for (const esp of espaciosActualizados) {
@@ -526,9 +641,17 @@ export async function cambiarEstado(id, estado, { usuario = null, soloActivaPara
   }
 
   if (estado === 'completada') {
+    const acceso = reservaActualizada.entrada_salida?.[0] ?? null;
+    const fechaEntrada = acceso?.fecha_entrada ?? null;
+    const horasCobradas =
+      fechaEntrada && fechaSalida
+        ? Math.max(1, Math.ceil((new Date(fechaSalida).getTime() - new Date(fechaEntrada).getTime()) / MS_HORA))
+        : null;
     const eventoSalida = {
       reservaId: reservaActualizada.id,
       placa,
+      fechaEntrada,
+      horas: horasCobradas,
       espacios: espaciosActualizados.map((e) => e.numero),
       costoTotal: reservaActualizada.total,
       pagoRef: reservaActualizada.pago_ref ?? null,
@@ -547,12 +670,40 @@ export async function cambiarEstado(id, estado, { usuario = null, soloActivaPara
   return reservaActualizada;
 }
 
+// Cancela las reservas 'activa' cuyo vehículo no ingresó dentro de la tolerancia (fecha_inicio + TOLERANCIA_INGRESO_MIN).
+// Reutiliza cambiarEstado: libera los espacios, avisa por Socket.IO al cliente y a portería e invalida la caché.
+// Devuelve cuántas reservas canceló.
+export async function cancelarReservasSinIngreso(ahora = new Date()) {
+  const limite = new Date(ahora.getTime() - TOLERANCIA_INGRESO_MIN * 60 * 1000);
+  const vencidas = await prisma.reservas.findMany({
+    where: { estado: 'activa', fecha_inicio: { lt: limite } },
+    select: { id: true },
+  });
+
+  let canceladas = 0;
+  for (const { id } of vencidas) {
+    try {
+      await cambiarEstado(Number(id), 'cancelada', {
+        motivo: `No ingresó dentro de los ${TOLERANCIA_INGRESO_MIN} minutos de tolerancia`,
+      });
+      canceladas += 1;
+    } catch (err) {
+      // 409: el operador registró el ingreso justo antes; cualquier otro error se reintenta en la próxima pasada
+      if (err.codigo !== 409) console.error(`No se pudo cancelar la reserva vencida #${id}:`, err.message);
+    }
+  }
+  return canceladas;
+}
+
+// Salida (solo operador o administrador): se cobra el tiempo entre el ingreso y la salida,
+// se libera el espacio y se avisa al cliente y a portería.
 export async function registrarSalida(id) {
   return cambiarEstado(id, 'completada');
 }
 
 export async function cancelarReserva(id, usuario) {
-  return cambiarEstado(id, 'cancelada', { usuario, soloActivaParaCliente: true });
+  // Cliente dueño, operador o administrador; solo mientras la reserva está 'activa' (Reservado)
+  return cambiarEstado(id, 'cancelada', { usuario });
 }
 
 export async function actualizarReserva(id, { vehiculoId, fechaInicio, fechaFin, items }, usuario) {
@@ -574,43 +725,86 @@ export async function actualizarReserva(id, { vehiculoId, fechaInicio, fechaFin,
 
     const data = {};
 
+    // Vehículo con el que queda la reserva: el nuevo si se envía, si no el que ya tenía.
+    let vehiculoFinal = reserva.vehiculo_id
+      ? await tx.vehiculos.findUnique({ where: { id: reserva.vehiculo_id } })
+      : null;
+
     if (vehiculoId !== undefined) {
-      if (vehiculoId === null) {
-        data.vehiculo_id = null;
-      } else {
-        const vehiculo = await tx.vehiculos.findUnique({
-          where: { id: BigInt(vehiculoId) },
+      const vehiculo = await tx.vehiculos.findUnique({
+        where: { id: BigInt(vehiculoId) },
+      });
+      if (!vehiculo) throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
+      if (
+        usuario &&
+        usuario.rol !== 'administrador' &&
+        vehiculo.usuario_id &&
+        Number(vehiculo.usuario_id) !== Number(usuario.id)
+      ) {
+        throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
+      }
+      if (String(vehiculo.id) !== String(reserva.vehiculo_id)) {
+        await validarVehiculoSinReservaAbierta(tx, vehiculo, reserva.id);
+      }
+      data.vehiculo_id = BigInt(vehiculoId);
+      vehiculoFinal = vehiculo;
+    }
+
+    if (!vehiculoFinal && (vehiculoId !== undefined || items !== undefined)) {
+      throw datosInvalidos('Debes indicar el vehículo (vehiculoId) con el que vas a usar el espacio');
+    }
+
+    // Si solo cambia el vehículo, los espacios que ya tiene la reserva deben ser de su tipo
+    if (vehiculoId !== undefined && items === undefined) {
+      const actuales = await tx.reserva_espacio.findMany({
+        where: { reserva_id: reserva.id },
+        include: { espacios: true },
+      });
+      for (const re of actuales) {
+        if (re.espacios) validarTipoEspacio(re.espacios, vehiculoFinal.tipo);
+      }
+    }
+
+    // Ventana ingreso → salida: si cambian las fechas o los espacios, se valida y se recalculan las horas.
+    // La hora de ingreso solo se exige futura si realmente cambia (el formulario reenvía la actual,
+    // y un cliente que va unos minutos tarde debe poder editar otros datos).
+    let horas = null;
+    if (fechaInicio !== undefined || fechaFin !== undefined || items !== undefined) {
+      const inicioFinal = fechaInicio !== undefined ? new Date(fechaInicio) : new Date(reserva.fecha_inicio);
+      // fechaFin: null quita la hora de salida (vuelve a 1 hora reservada, se cobra el tiempo real al salir)
+      const finFinal =
+        fechaFin !== undefined
+          ? fechaFin
+            ? new Date(fechaFin)
+            : null
+          : reserva.fecha_fin
+            ? new Date(reserva.fecha_fin)
+            : null;
+
+      const inicioCambia =
+        fechaInicio !== undefined &&
+        Math.abs(inicioFinal.getTime() - new Date(reserva.fecha_inicio).getTime()) >= 60 * 1000;
+      horas = validarVentana(inicioFinal, finFinal, { exigirInicioFuturo: inicioCambia });
+
+      if (fechaInicio !== undefined) data.fecha_inicio = inicioFinal;
+      if (fechaFin !== undefined) data.fecha_fin = finFinal;
+    }
+
+    // Solo cambian las fechas: se recongela el precio de los espacios actuales con la tarifa vigente
+    if (horas !== null && items === undefined) {
+      const actuales = await tx.reserva_espacio.findMany({
+        where: { reserva_id: reserva.id },
+        include: { espacios: true },
+      });
+      for (const re of actuales) {
+        const tarifa = re.espacios
+          ? await tx.tarifas.findFirst({ where: { tipo_vehiculo: re.espacios.tipo } })
+          : null;
+        const precioHora = tarifa ? Number(tarifa.precio_hora) : 3000;
+        await tx.reserva_espacio.update({
+          where: { id: re.id },
+          data: { precio_aplicado: precioHora * horas, ...(tarifa ? { tarifa_id: tarifa.id } : {}) },
         });
-        if (!vehiculo) throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
-        if (
-          usuario &&
-          usuario.rol !== 'administrador' &&
-          vehiculo.usuario_id &&
-          Number(vehiculo.usuario_id) !== Number(usuario.id)
-        ) {
-          throw noEncontrado(`Vehículo ${vehiculoId} no existe`);
-        }
-        data.vehiculo_id = BigInt(vehiculoId);
-      }
-    }
-
-    if (fechaInicio !== undefined) {
-      const inicio = new Date(fechaInicio);
-      if (Number.isNaN(inicio.getTime())) {
-        throw datosInvalidos('fechaInicio debe ser una fecha válida');
-      }
-      data.fecha_inicio = inicio;
-    }
-
-    if (fechaFin !== undefined) {
-      if (fechaFin === null) {
-        data.fecha_fin = null;
-      } else {
-        const fin = new Date(fechaFin);
-        if (Number.isNaN(fin.getTime())) {
-          throw datosInvalidos('fechaFin debe ser una fecha válida');
-        }
-        data.fecha_fin = fin;
       }
     }
 
@@ -639,19 +833,13 @@ export async function actualizarReserva(id, { vehiculoId, fechaInicio, fechaFin,
       }
       await tx.reserva_espacio.deleteMany({ where: { reserva_id: reserva.id } });
 
-      const nuevos = await reservarItems(tx, items);
+      const nuevos = await reservarItems(tx, items, vehiculoFinal.tipo, horas);
       await tx.reserva_espacio.createMany({
         data: nuevos.map((n) => ({ ...n, reserva_id: reserva.id })),
       });
 
       const idsNuevosSet = new Set(idsNuevos.map(String));
       espaciosLiberados = idsActuales.filter((espId) => !idsNuevosSet.has(String(espId)));
-    }
-
-    const inicioFinal = data.fecha_inicio ?? reserva.fecha_inicio;
-    const finFinal = data.fecha_fin !== undefined ? data.fecha_fin : reserva.fecha_fin;
-    if (finFinal && finFinal < inicioFinal) {
-      throw datosInvalidos('fechaFin no puede ser anterior a fechaInicio');
     }
 
     const guardada = await tx.reservas.update({

@@ -1,8 +1,8 @@
 // src/pages/cliente/ClienteEspaciosPage.tsx — Consulta de espacios, tarifas COP/USD y creación de reservas (POST /api/reservas)
 // Regla estricta: el frontend NO calcula costos ni decide disponibilidad; envía la solicitud al backend y muestra su respuesta.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bike, Car, Check, DollarSign, Globe, MapPin, Plus, Trash2 } from 'lucide-react';
+import { Bike, Car, Check, Clock, DollarSign, Globe, MapPin, Plus, Trash2 } from 'lucide-react';
 import {
   crearReservaApi,
   listarEspaciosApi,
@@ -27,7 +27,19 @@ import {
   Select,
   Skeleton,
 } from '@/components/ui/primitives';
-import { formatearCop, formatearUsd, inputLocalAIso, textoLegible } from '@/lib/utils';
+import {
+  ahoraInputLocal,
+  ingresoDemasiadoLejano,
+  MAX_ANTICIPACION_HORAS,
+  maximoIngresoInputLocal,
+  formatearCop,
+  formatearFechaHora,
+  formatearUsd,
+  horasEntreInputs,
+  etiquetaEstadoReserva,
+  inputLocalAIso,
+  textoLegible,
+} from '@/lib/utils';
 import type { Espacio, EstadoEspacio, Reserva, TipoVehiculo } from '@/types/api';
 
 const BADGE_ESTADO: Record<EstadoEspacio, 'success' | 'warning' | 'purple' | 'destructive'> = {
@@ -44,10 +56,8 @@ export function ClienteEspaciosPage() {
   const [filtroTipo, setFiltroTipo] = useState<string>('');
   const [espacioDetalleUsdId, setEspacioDetalleUsdId] = useState<number | null>(null);
 
-  // Estado del formulario de reserva (items: [{ espacioId, horas }])
-  const [itemsSeleccionados, setItemsSeleccionados] = useState<
-    Array<{ espacio: Espacio; horas: number }>
-  >([]);
+  // Estado del formulario de reserva (items: [{ espacioId }]); las horas salen de la ventana ingreso → salida
+  const [itemsSeleccionados, setItemsSeleccionados] = useState<Array<{ espacio: Espacio }>>([]);
   const [vehiculoId, setVehiculoId] = useState<string>('');
   const [fechaInicio, setFechaInicio] = useState<string>('');
   const [fechaFin, setFechaFin] = useState<string>('');
@@ -88,35 +98,50 @@ export function ClienteEspaciosPage() {
     },
   });
 
+  // El formulario "Nueva Reserva" solo aparece cuando hay al menos un espacio agregado
+  const hayEspacios = itemsSeleccionados.length > 0;
+  // Todos los espacios de una reserva son del mismo tipo (el del vehículo): lo fija el primero agregado
+  const tipoSeleccion = itemsSeleccionados[0]?.espacio.tipo ?? null;
+  const vehiculosCompatibles = (misVehiculosQuery.data?.datos ?? []).filter(
+    (v) => !tipoSeleccion || v.tipo === tipoSeleccion
+  );
+  const formularioRef = useRef<HTMLDivElement>(null);
+
+  // Si el vehículo elegido ya no sirve para el tipo de espacio, se limpia; si hay uno solo compatible, se elige solo
+  useEffect(() => {
+    if (!tipoSeleccion) return;
+    if (vehiculosCompatibles.some((v) => String(v.id) === vehiculoId)) return;
+    setVehiculoId(vehiculosCompatibles.length === 1 ? String(vehiculosCompatibles[0].id) : '');
+  }, [tipoSeleccion, vehiculosCompatibles, vehiculoId]);
+
   const alternarEspacio = (espacio: Espacio) => {
     setReservaConfirmada(null);
     crearReservaMutation.reset();
+    // En pantallas angostas el formulario queda debajo del listado: se lleva la vista hasta él
+    if (!hayEspacios && window.innerWidth < 1024) {
+      setTimeout(() => formularioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    }
     setItemsSeleccionados((prev) => {
       const existe = prev.some((i) => i.espacio.id === espacio.id);
       if (existe) return prev.filter((i) => i.espacio.id !== espacio.id);
-      return [...prev, { espacio, horas: 1 }];
+      return [...prev, { espacio }];
     });
   };
 
-  const cambiarHorasItem = (espacioId: number, horas: number) => {
-    setItemsSeleccionados((prev) =>
-      prev.map((item) =>
-        item.espacio.id === espacioId ? { ...item, horas: Math.max(1, Math.floor(horas) || 1) } : item
-      )
-    );
-  };
+  // Solo informativo: el backend valida la ventana y calcula las horas al guardar
+  // La salida es opcional: sin ella se reserva 1 hora y al salir se cobra el tiempo real
+  const horasVentana = horasEntreInputs(fechaInicio, fechaFin);
+  const salidaInvalida = Boolean(fechaInicio && fechaFin && horasVentana === null);
+  const ingresoLejano = ingresoDemasiadoLejano(fechaInicio);
 
   const enviarReserva = (e: React.FormEvent) => {
     e.preventDefault();
     setReservaConfirmada(null);
     crearReservaMutation.mutate({
-      ...(vehiculoId ? { vehiculoId: Number(vehiculoId) } : {}),
-      ...(fechaInicio ? { fechaInicio: inputLocalAIso(fechaInicio) } : {}),
+      vehiculoId: Number(vehiculoId),
+      fechaInicio: inputLocalAIso(fechaInicio),
       ...(fechaFin ? { fechaFin: inputLocalAIso(fechaFin) } : {}),
-      items: itemsSeleccionados.map((i) => ({
-        espacioId: i.espacio.id,
-        horas: i.horas,
-      })),
+      items: itemsSeleccionados.map((i) => ({ espacioId: i.espacio.id })),
     });
   };
 
@@ -172,15 +197,10 @@ export function ClienteEspaciosPage() {
                     <p className="mt-1 text-sm font-bold text-slate-900">
                       {formatearCop(t.precioHora.cop)} / hora
                     </p>
-                    <p className="text-xs text-slate-500">
-                      Día: {formatearCop(t.precioDia.cop)}
-                    </p>
+                    {/* Se cobra solo por hora (horas × precio por hora); el precio por día no se usa */}
                   </div>
                   <div className="text-right">
                     <Badge variant="default">{formatearUsd(t.precioHora.usd)} / h</Badge>
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Día: {formatearUsd(t.precioDia.usd)}
-                    </p>
                   </div>
                 </div>
               ))}
@@ -192,22 +212,29 @@ export function ClienteEspaciosPage() {
       {reservaConfirmada && (
         <Alert variant="success" titulo={`Reserva #${reservaConfirmada.id} creada en el servidor`}>
           <p>
-            Estado asignado por el backend: <strong>{reservaConfirmada.estado}</strong> · Total
+            Estado asignado por el backend: <strong>{etiquetaEstadoReserva(reservaConfirmada.estado)}</strong> · Total
             registrado por el backend: <strong>{formatearCop(reservaConfirmada.total)}</strong>.
           </p>
+          {reservaConfirmada.limite_ingreso && (
+            <p className="mt-1">
+              Debes ingresar a más tardar el{' '}
+              <strong>{formatearFechaHora(reservaConfirmada.limite_ingreso)}</strong>; después la reserva se
+              cancela automáticamente.
+            </p>
+          )}
         </Alert>
       )}
 
       <div className="grid gap-6 lg:grid-cols-3 items-start">
         {/* Catálogo de Espacios */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className={`${hayEspacios ? 'lg:col-span-2' : 'lg:col-span-3'} space-y-4`}>
           <Card>
             <CardHeader className="pb-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <CardTitle>Espacios del Parqueadero</CardTitle>
                   <CardDescription>
-                    Selecciona uno o varios espacios para incluirlos en tu solicitud de reserva.
+                    Pulsa «Agregar» en un espacio libre para empezar tu reserva.
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -254,6 +281,8 @@ export function ClienteEspaciosPage() {
                 <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
                   {(espaciosQuery.data ?? []).map((esp) => {
                     const seleccionado = itemsSeleccionados.some((i) => i.espacio.id === esp.id);
+                    // No se mezclan tipos en una misma reserva (un solo vehículo)
+                    const otroTipo = !seleccionado && tipoSeleccion !== null && esp.tipo !== tipoSeleccion;
                     return (
                       <div
                         key={esp.id}
@@ -291,6 +320,8 @@ export function ClienteEspaciosPage() {
                             size="sm"
                             variant={seleccionado ? 'default' : 'outline'}
                             className="flex-1"
+                            disabled={otroTipo}
+                            title={otroTipo ? `Tu reserva ya tiene espacios de ${tipoSeleccion}` : undefined}
                             onClick={() => alternarEspacio(esp)}
                           >
                             {seleccionado ? (
@@ -324,113 +355,146 @@ export function ClienteEspaciosPage() {
           </Card>
         </div>
 
-        {/* Formulario de Solicitud de Reserva */}
-        <Card className="sticky top-20">
-          <CardHeader>
-            <CardTitle>Nueva Reserva</CardTitle>
-            <CardDescription>
-              El backend verifica disponibilidad de forma atómica y asigna el precio congelado.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={enviarReserva} className="space-y-4">
-              <ApiErrorBanner error={crearReservaMutation.error} />
+        {/* Formulario de Solicitud de Reserva: solo aparece al agregar un espacio */}
+        {hayEspacios && (
+          <div ref={formularioRef} className="sticky top-20 scroll-mt-20">
+            <Card>
+              <CardHeader>
+                <CardTitle>Nueva Reserva</CardTitle>
+                <CardDescription>
+                  Completa los datos para reservar {itemsSeleccionados.length === 1 ? 'el espacio' : 'los espacios'}{' '}
+                  seleccionado{itemsSeleccionados.length === 1 ? '' : 's'}.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={enviarReserva} className="space-y-4">
+                  <ApiErrorBanner error={crearReservaMutation.error} />
 
-              <div>
-                <Label htmlFor="res-vehiculo">Vehículo registrado (opcional)</Label>
-                <Select
-                  id="res-vehiculo"
-                  value={vehiculoId}
-                  onChange={(e) => setVehiculoId(e.target.value)}
-                >
-                  <option value="">Sin vehículo específico</option>
-                  {(misVehiculosQuery.data?.datos ?? []).map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {textoLegible(v.placa)} — {v.tipo}{' '}
-                      {v.marca ? `(${textoLegible(v.marca)})` : ''}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3">
-                <div>
-                  <Label htmlFor="res-inicio">Fecha/hora inicio (opcional)</Label>
-                  <Input
-                    id="res-inicio"
-                    type="datetime-local"
-                    value={fechaInicio}
-                    onChange={(e) => setFechaInicio(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="res-fin">Fecha/hora fin (opcional)</Label>
-                  <Input
-                    id="res-fin"
-                    type="datetime-local"
-                    value={fechaFin}
-                    onChange={(e) => setFechaFin(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <Label>Espacios en la solicitud ({itemsSeleccionados.length})</Label>
-                {itemsSeleccionados.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
-                    Selecciona al menos un espacio del listado para enviarlo en{' '}
-                    <code className="font-mono">items</code>.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {itemsSeleccionados.map(({ espacio, horas }) => (
-                      <div
-                        key={espacio.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
-                      >
-                        <div>
-                          <p className="text-xs font-semibold text-slate-900">
-                            {textoLegible(espacio.numero)}{' '}
-                            <span className="font-normal text-slate-500">({espacio.tipo})</span>
-                          </p>
-                          <p className="text-[11px] text-slate-500">Estado actual: {espacio.estado}</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Input
-                            type="number"
-                            min={1}
-                            value={horas}
-                            onChange={(e) => cambiarHorasItem(espacio.id, Number(e.target.value))}
-                            className="h-8 w-16 text-center"
-                            aria-label="Horas"
-                          />
-                          <span className="text-xs text-slate-500">h</span>
-                          <button
-                            type="button"
-                            onClick={() => alternarEspacio(espacio)}
-                            className="text-slate-400 hover:text-red-600 cursor-pointer"
-                            aria-label="Quitar espacio"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                  <div>
+                    <Label htmlFor="res-vehiculo">Vehículo de la reserva</Label>
+                    <Select
+                      id="res-vehiculo"
+                      required
+                      value={vehiculoId}
+                      onChange={(e) => {
+                        setVehiculoId(e.target.value);
+                        // Ayuda visual: muestra solo los espacios del tipo del vehículo elegido.
+                        // La regla real (espacio del mismo tipo) la valida el backend.
+                        const elegido = misVehiculosQuery.data?.datos.find(
+                          (v) => String(v.id) === e.target.value
+                        );
+                        setFiltroTipo(elegido?.tipo ?? '');
+                      }}
+                    >
+                      <option value="">Selecciona tu vehículo…</option>
+                      {vehiculosCompatibles.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {textoLegible(v.placa)} — {v.tipo}{' '}
+                          {v.marca ? `(${textoLegible(v.marca)})` : ''}
+                        </option>
+                      ))}
+                    </Select>
+                    {misVehiculosQuery.isSuccess && vehiculosCompatibles.length === 0 && (
+                      <p className="mt-1 text-xs text-amber-700">
+                        No tienes un vehículo tipo {tipoSeleccion} registrado. Regístralo en «Mis Vehículos» o elige
+                        otro espacio.
+                      </p>
+                    )}
                   </div>
-                )}
-              </div>
 
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={itemsSeleccionados.length === 0}
-                cargando={crearReservaMutation.isPending}
-              >
-                Confirmar reserva en el servidor
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+                  <div className="grid grid-cols-1 gap-3">
+                    <div>
+                      <Label htmlFor="res-inicio">Fecha y hora de ingreso</Label>
+                      <Input
+                        id="res-inicio"
+                        type="datetime-local"
+                        required
+                        min={ahoraInputLocal()}
+                        max={maximoIngresoInputLocal()}
+                        value={fechaInicio}
+                        onChange={(e) => setFechaInicio(e.target.value)}
+                      />
+                      <p className={ingresoLejano ? 'mt-1 text-xs text-red-600' : 'mt-1 text-xs text-slate-500'}>
+                        Puedes reservar con hasta {MAX_ANTICIPACION_HORAS} horas de anticipación.
+                      </p>
+                    </div>
+                    <div>
+                      <Label htmlFor="res-fin">
+                        Fecha y hora de salida <span className="font-normal text-slate-400">(opcional)</span>
+                      </Label>
+                      <Input
+                        id="res-fin"
+                        type="datetime-local"
+                        min={fechaInicio || ahoraInputLocal()}
+                        value={fechaFin}
+                        onChange={(e) => setFechaFin(e.target.value)}
+                      />
+                    </div>
+                    {salidaInvalida && (
+                      <p className="text-xs text-red-600">La salida debe ser posterior al ingreso.</p>
+                    )}
+                    {horasVentana !== null && (
+                      <p className="flex items-center gap-1.5 text-xs text-slate-600">
+                        <Clock className="h-3.5 w-3.5 text-slate-400" />
+                        Duración estimada: <strong>{horasVentana} h</strong> (se cobra el tiempo real)
+                      </p>
+                    )}
+                    {fechaInicio && !fechaFin && (
+                      <p className="flex items-center gap-1.5 text-xs text-slate-600">
+                        <Clock className="h-3.5 w-3.5 text-slate-400" />
+                        Sin hora de salida: la reserva sigue hasta que salgas y pagas el tiempo real que estuviste.
+                      </p>
+                    )}
+                    <Alert variant="info">
+                      Si no ingresas dentro de los <strong>20 minutos</strong> siguientes a tu hora de ingreso, la reserva se
+                      cancela automáticamente y el espacio queda libre para otra persona. El operador registra tu ingreso y tu
+                      salida; pagas el tiempo que estuviste.
+                    </Alert>
+                  </div>
+
+                  <div>
+                    <Label>Espacios en la solicitud ({itemsSeleccionados.length})</Label>
+                    <div className="space-y-2">
+                      {itemsSeleccionados.map(({ espacio }) => (
+                        <div
+                          key={espacio.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+                        >
+                          <div>
+                            <p className="text-xs font-semibold text-slate-900">
+                              {textoLegible(espacio.numero)}{' '}
+                              <span className="font-normal text-slate-500">({espacio.tipo})</span>
+                            </p>
+                            <p className="text-[11px] text-slate-500">Estado actual: {espacio.estado}</p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => alternarEspacio(espacio)}
+                              className="text-slate-400 hover:text-red-600 cursor-pointer"
+                              aria-label="Quitar espacio"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={itemsSeleccionados.length === 0 || !vehiculoId || !fechaInicio || salidaInvalida || ingresoLejano}
+                    cargando={crearReservaMutation.isPending}
+                  >
+                    Confirmar reserva
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          </div>
+        )}
       </div>
 
       {/* Modal GET /api/espacios/:id/tarifa-usd */}

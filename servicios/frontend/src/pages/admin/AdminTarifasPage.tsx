@@ -29,21 +29,15 @@ import {
   Select,
   Skeleton,
 } from '@/components/ui/primitives';
-import {
-  formatearCop,
-  formatearFechaHora,
-  formatearUsd,
-  inputLocalAIso,
-  isoAInputLocal,
-} from '@/lib/utils';
+import { formatearCop, formatearFechaHora, formatearUsd } from '@/lib/utils';
 import type { Tarifa } from '@/types/api';
 
+// Las fechas de vigencia no se piden en el formulario: el backend asigna fecha_inicio = ahora
+// y fecha_fin = null (sin vencimiento) al crear, y las conserva intactas al editar.
 const tarifaSchema = z.object({
   tipo_vehiculo: z.enum(['carro', 'moto', 'bicicleta']),
   precio_hora: z.coerce.number().int('Debe ser entero').min(1, 'Mínimo $1 COP'),
   precio_dia: z.coerce.number().int('Debe ser entero').min(1, 'Mínimo $1 COP'),
-  fecha_inicio: z.string().optional(),
-  fecha_fin: z.string().optional(),
 });
 
 type TarifaFormValues = z.infer<typeof tarifaSchema>;
@@ -71,8 +65,6 @@ export function AdminTarifasPage() {
       tipo_vehiculo: 'carro',
       precio_hora: 4000,
       precio_dia: 25000,
-      fecha_inicio: '',
-      fecha_fin: '',
     },
   });
 
@@ -87,8 +79,6 @@ export function AdminTarifasPage() {
         tipo_vehiculo: values.tipo_vehiculo,
         precio_hora: values.precio_hora,
         precio_dia: values.precio_dia,
-        ...(values.fecha_inicio ? { fecha_inicio: inputLocalAIso(values.fecha_inicio) } : {}),
-        fecha_fin: values.fecha_fin ? inputLocalAIso(values.fecha_fin) : null,
       };
       return editando ? actualizarTarifaApi(editando.id, payload) : crearTarifaApi(payload);
     },
@@ -115,8 +105,6 @@ export function AdminTarifasPage() {
       tipo_vehiculo: 'carro',
       precio_hora: 4000,
       precio_dia: 25000,
-      fecha_inicio: '',
-      fecha_fin: '',
     });
     setModalAbierto(true);
   };
@@ -128,8 +116,6 @@ export function AdminTarifasPage() {
       tipo_vehiculo: t.tipo_vehiculo,
       precio_hora: t.precio_hora,
       precio_dia: t.precio_dia,
-      fecha_inicio: isoAInputLocal(t.fecha_inicio),
-      fecha_fin: isoAInputLocal(t.fecha_fin),
     });
     setModalAbierto(true);
   };
@@ -187,7 +173,9 @@ export function AdminTarifasPage() {
                   <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
                     <th className="py-3 pr-4">Tipo de Vehículo</th>
                     <th className="py-3 pr-4">Precio / Hora</th>
-                    <th className="py-3 pr-4">Precio / Día</th>
+                    <th className="py-3 pr-4" title="Solo referencia: el cobro es por hora">
+                      Precio / Día (ref.)
+                    </th>
                     <th className="py-3 pr-4">Vigencia</th>
                     <th className="py-3 text-right">Acciones</th>
                   </tr>
@@ -288,23 +276,16 @@ export function AdminTarifasPage() {
               )}
             </div>
             <div>
-              <Label htmlFor="tar-dia">Precio por día (COP entero)</Label>
+              <Label htmlFor="tar-dia">Precio por día (solo referencia)</Label>
               <Input id="tar-dia" type="number" min={1} {...form.register('precio_dia')} />
+              <p className="mt-1 text-xs text-slate-500">
+                No se usa en el cobro: se cobra horas × precio por hora.
+              </p>
               {form.formState.errors.precio_dia && (
                 <p className="mt-1 text-xs text-red-600">
                   {form.formState.errors.precio_dia.message}
                 </p>
               )}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label htmlFor="tar-ini">Fecha inicio (opcional)</Label>
-              <Input id="tar-ini" type="datetime-local" {...form.register('fecha_inicio')} />
-            </div>
-            <div>
-              <Label htmlFor="tar-fin">Fecha fin (opcional)</Label>
-              <Input id="tar-fin" type="datetime-local" {...form.register('fecha_fin')} />
             </div>
           </div>
           <div className="flex justify-end gap-2">
