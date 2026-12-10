@@ -1,9 +1,12 @@
-# Lo que NO entra a la imagen del core
 node_modules
+**/node_modules
 src/generated
 .env
+**/.env
+*.bak
 uploads
-servicios
+servicios/frontend/dist
+servicios/frontend/tsconfig.tsbuildinfo
 experimentos
 docs
 .git

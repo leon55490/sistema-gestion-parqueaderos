@@ -1,0 +1,41 @@
+# Dockerfile.railway — Despliegue consolidado para Railway (Frontend SPA + Gateway + Core + Notificaciones + Pagos + Redis)
+FROM node:24-alpine AS frontend-build
+WORKDIR /frontend
+COPY servicios/frontend/package.json servicios/frontend/package-lock.json ./
+RUN npm ci
+COPY servicios/frontend/ ./
+ARG VITE_API_URL=http://localhost:3600
+ENV VITE_API_URL=${VITE_API_URL}
+RUN npm run build
+
+FROM node:24-alpine
+RUN apk add --no-cache nginx redis gettext
+WORKDIR /app
+
+# Core + Prisma
+COPY package.json package-lock.json prisma.config.js ./
+COPY prisma ./prisma
+RUN npm ci
+
+# Microservicios internos (solo producción)
+COPY servicios/notificaciones/package.json servicios/notificaciones/package-lock.json ./servicios/notificaciones/
+RUN npm --prefix servicios/notificaciones ci --omit=dev
+COPY servicios/pagos/package.json servicios/pagos/package-lock.json ./servicios/pagos/
+RUN npm --prefix servicios/pagos ci --omit=dev
+COPY servicios/gateway/package.json servicios/gateway/package-lock.json ./servicios/gateway/
+RUN npm --prefix servicios/gateway ci --omit=dev
+
+# Código fuente de todos los servicios
+COPY src ./src
+COPY public ./public
+COPY servicios/notificaciones/src ./servicios/notificaciones/src
+COPY servicios/pagos/src ./servicios/pagos/src
+COPY servicios/gateway/src ./servicios/gateway/src
+
+# SPA compilado y configuración de arranque
+COPY --from=frontend-build /frontend/dist /usr/share/nginx/html
+COPY deploy/railway/nginx.conf.template /etc/nginx/http.d/default.conf.template
+COPY deploy/railway/entrypoint.sh /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh && rm -f /etc/nginx/http.d/default.conf
+
+CMD ["/app/entrypoint.sh"]
